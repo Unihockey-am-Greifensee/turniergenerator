@@ -1570,26 +1570,37 @@ document.getElementById('year').textContent = new Date().getFullYear();
 });
 
 var initialTournamentId = getQueryParam('t');
-if(initialTournamentId && fbAvailable){
-  state.tournamentId = initialTournamentId;
-  // wait for the anonymous sign-in before reading (rules now require auth)
-  fbReady.then(function(ok){
-    if(ok){
-      loadTournamentFromFirebase(initialTournamentId).catch(function(){
-        tryLoadFromHash();
-        ensureTeamArrays();
-        renderAll();
-      });
-    } else {
-      tryLoadFromHash();
-      ensureTeamArrays();
-      renderAll();
-    }
-  });
-} else {
+function zeigeLadeStatus(text, istFehler){
+  var out = document.getElementById('output');
+  if(out) out.innerHTML = '<div class="hint-text"'+(istFehler?' style="color:#b3261e"':'')+'>'+text+'</div>';
+}
+function ladeAusHash(){
   tryLoadFromHash();
   ensureTeamArrays();
   renderAll();
+}
+if(initialTournamentId && fbAvailable){
+  state.tournamentId = initialTournamentId;
+  zeigeLadeStatus('Turnier wird geladen &hellip;', false);
+  // wait for the anonymous sign-in before reading (rules now require auth);
+  // a stuck sign-in (e.g. Safari blocking storage) must not leave the page blank
+  var anmeldungsLimit = new Promise(function(resolve){ setTimeout(function(){ resolve('zeitueberschreitung'); }, 12000); });
+  Promise.race([fbReady, anmeldungsLimit]).then(function(ok){
+    if(ok === 'zeitueberschreitung'){
+      zeigeLadeStatus('Die Anmeldung bei der Datenbank dauert zu lange (Zeit&uuml;berschreitung). Bitte Seite neu laden.', true);
+      return;
+    }
+    if(ok){
+      loadTournamentFromFirebase(initialTournamentId).catch(function(err){
+        if(err && err.message === 'not_found'){ ladeAusHash(); return; }
+        zeigeLadeStatus('Turnier konnte nicht geladen werden: '+esc(String(err && err.message || err)), true);
+      });
+    } else {
+      ladeAusHash();
+    }
+  });
+} else {
+  ladeAusHash();
 }
 })();
 </script>
