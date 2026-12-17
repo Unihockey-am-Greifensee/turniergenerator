@@ -66,3 +66,44 @@ test('Aus dem Gespeicherten: fehlende Felder werden zu null/false', () => {
     { id: 's1', name: 'Anna', staerke: null, duell: null, torhueter: false, team: null });
   assert.strictEqual(Spieler.ausGespeichert({ id: 's1', name: 'A', team: 0 }).team, 0);
 });
+
+function mitNamen(...namen) {
+  return namen.map((name, i) => Spieler.neu('s' + (i + 1), name, null, false));
+}
+
+test('Kurzname: Vorname plus erster Buchstabe des Nachnamens', () => {
+  const kurz = Spieler.kurznamen(mitNamen('Anna Meier', 'Ben Keller'));
+  assert.deepStrictEqual(kurz, { s1: 'Anna M.', s2: 'Ben K.' });
+});
+
+test('Kurzname: gleicher Vorname und gleicher Anfangsbuchstabe verlängert, bis es reicht', () => {
+  const kurz = Spieler.kurznamen(mitNamen('Anna Meier', 'Anna Müller', 'Anna Muster', 'Ben Keller'));
+  assert.deepStrictEqual(kurz, { s1: 'Anna Me.', s2: 'Anna Mü.', s3: 'Anna Mu.', s4: 'Ben K.' });
+});
+
+test('Kurzname: nur wer verwechselt werden kann, bekommt mehr Buchstaben', () => {
+  const kurz = Spieler.kurznamen(mitNamen('Anna Meier', 'Anna Müller', 'Anna Berger'));
+  assert.strictEqual(kurz.s3, 'Anna B.');
+  assert.strictEqual(kurz.s1, 'Anna Me.');
+});
+
+test('Kurzname: Gross-/Kleinschreibung zählt nicht, Vorname allein bleibt', () => {
+  const kurz = Spieler.kurznamen(mitNamen('anna meier', 'Anna Maurer', 'Cleo'));
+  assert.strictEqual(kurz.s1, 'anna me.');
+  assert.strictEqual(kurz.s2, 'Anna Ma.');
+  assert.strictEqual(kurz.s3, 'Cleo');
+});
+
+test('Kurzname: ist ein Nachname Anfang des anderen, wird voll ausgeschrieben', () => {
+  const kurz = Spieler.kurznamen(mitNamen('Ben Huber', 'Ben Hubert'));
+  assert.deepStrictEqual(kurz, { s1: 'Ben Huber', s2: 'Ben Hubert' });
+});
+
+test('Kurzname: Nachname aus mehreren Wörtern', () => {
+  assert.strictEqual(Spieler.kurznamen(mitNamen('Anna von Arx')).s1, 'Anna v.');
+});
+
+test('Zum Teilen wird der Kurzname verwendet, nicht der volle Name', () => {
+  const s = Spieler.neu('s1', 'Anna Meier', 4, false);
+  assert.strictEqual(Spieler.zumTeilen(s, 'Anna M.').name, 'Anna M.');
+});

@@ -61,8 +61,31 @@
   };
 
   /* Was mit dem Turnier-Link geteilt wird: nie Stärke oder Duell-Wertung (Kinder werden nicht öffentlich bewertet). */
-  Spieler.zumTeilen = function (spieler) {
-    return { id: spieler.id, name: spieler.name, torhueter: !!spieler.torhueter, team: spieler.team == null ? null : spieler.team };
+  Spieler.zumTeilen = function (spieler, kurzname) {
+    return { id: spieler.id, name: kurzname || spieler.name, torhueter: !!spieler.torhueter, team: spieler.team == null ? null : spieler.team };
+  };
+
+  /* Anzeigenamen: Vorname plus erster Buchstabe des Nachnamens ("Anna M.").
+     Wer mit gleichem Vornamen und gleichem Anfang verwechselt werden könnte, bekommt so viele
+     Buchstaben mehr, bis es reicht. Gibt {id: kurzname} zurück. */
+  Spieler.kurznamen = function (liste) {
+    var teile = liste.map(function (spieler) {
+      var woerter = String(spieler.name).trim().split(/\s+/);
+      return { id: spieler.id, vorname: woerter[0], nachname: woerter.slice(1).join(' ') };
+    });
+    function anfang(nachname, anzahl) { return nachname.substring(0, anzahl).toLowerCase(); }
+    var ergebnis = {};
+    teile.forEach(function (teil) {
+      if (!teil.nachname) { ergebnis[teil.id] = teil.vorname; return; }
+      var anzahl = 1;
+      while (anzahl < teil.nachname.length && teile.some(function (anderer) {
+        return anderer !== teil && anderer.nachname &&
+          anderer.vorname.toLowerCase() === teil.vorname.toLowerCase() &&
+          anfang(anderer.nachname, anzahl) === anfang(teil.nachname, anzahl);
+      })) anzahl++;
+      ergebnis[teil.id] = teil.vorname + ' ' + teil.nachname.substring(0, anzahl) + (anzahl < teil.nachname.length ? '.' : '');
+    });
+    return ergebnis;
   };
 
   /* Gegenstück zu zumTeilen: fehlende Felder (Firebase lässt null weg) werden ergänzt. */

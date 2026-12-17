@@ -461,7 +461,7 @@ function buildConfigPayload(){
   });
   return {
     name:state.name,
-    spieler:state.spieler.map(Spieler.zumTeilen),
+    spieler:(function(){ var kurz=Spieler.kurznamen(state.spieler); return state.spieler.map(function(sp){ return Spieler.zumTeilen(sp, kurz[sp.id]); }); })(),
     numTeams:state.numTeams, teamNames:state.teamNames, teamGroups:state.teamGroups,
     numGroups:state.numGroups, numFields:state.numFields, scheduleMode:state.scheduleMode,
     start:state.start, end:state.end, matchDuration:state.matchDuration,
@@ -947,7 +947,7 @@ function spielerZeileHtml(sp){
 function duellHtml(){
   var rangliste = aktuelleDuellRangliste();
   var duell = rangliste.naechstesDuell();
-  var nameA = spielerFindById(duell.a).name, nameB = spielerFindById(duell.b).name;
+  var kurz = Spieler.kurznamen(state.spieler), nameA = kurz[duell.a], nameB = kurz[duell.b];
   return '<div class="duel">' +
     '<div class="duel-progress">Duell '+(rangliste.anzahlAntworten()+1)+' &middot; h&ouml;chstens '+rangliste.hoechstzahlDuelle()+'</div>' +
     '<div class="duel-q">Wer ist st&auml;rker?</div>' +
@@ -957,6 +957,7 @@ function duellHtml(){
   '</div>';
 }
 function teamZuteilungHtml(){
+  var kurz = Spieler.kurznamen(state.spieler);
   var summen = TeamEinteilung.summen(state.spieler, state.spieler.map(function(sp){ return sp.team; }), state.numTeams);
   var h = '<div class="team-assign">';
   for(var t=0;t<state.numTeams;t++){
@@ -964,7 +965,7 @@ function teamZuteilungHtml(){
     h += '<div class="team-box"><div class="team-box-head"><span class="team-dot" style="'+teamDotStyle(state.teamNames[t], null)+'"></span>'+esc(state.teamNames[t]) +
       '<span class="sum">'+summen[t].anzahl+' Spieler &middot; Summe '+summen[t].gewicht+(summen[t].torhueter?' &middot; '+summen[t].torhueter+' TW':'')+'</span></div>';
     mitglieder.forEach(function(sp){
-      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(sp.name)+(sp.torhueter?' <small>TW</small>':'')+'</span>' +
+      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(kurz[sp.id])+(sp.torhueter?' <small>TW</small>':'')+'</span>' +
         '<select class="p-team">'+teamOptionenHtml(sp.team)+'</select></div>';
     });
     h += '</div>';
@@ -973,7 +974,7 @@ function teamZuteilungHtml(){
   if(ohneTeam.length){
     h += '<div class="team-box"><div class="team-box-head">Ohne Team</div>';
     ohneTeam.forEach(function(sp){
-      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(sp.name)+'</span><select class="p-team">'+teamOptionenHtml(null)+'</select></div>';
+      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(kurz[sp.id])+'</span><select class="p-team">'+teamOptionenHtml(null)+'</select></div>';
     });
     h += '</div>';
   }
@@ -1047,13 +1048,14 @@ function duellBeantworten(neuerIstStaerker){
   renderAll();
 }
 function teamsUebersichtHtml(){
+  var kurz = Spieler.kurznamen(state.spieler);
   if(!state.spieler.some(function(sp){ return sp.team != null; })) return '';
   var h = '<div class="section-title">Teams</div><div class="roster">';
   for(var t=0;t<state.numTeams;t++){
     var mitglieder = state.spieler.filter(function(sp){ return sp.team === t; });
     if(!mitglieder.length) continue;
     h += '<div class="roster-card"><div class="roster-head"><span class="team-dot" style="'+teamDotStyle(state.teamNames[t], null)+'"></span>'+esc(state.teamNames[t])+'<small>'+mitglieder.length+' Spieler</small></div><ul>' +
-      mitglieder.map(function(sp){ return '<li>'+esc(sp.name)+(sp.torhueter?'<small>TW</small>':'')+'</li>'; }).join('') + '</ul></div>';
+      mitglieder.map(function(sp){ return '<li>'+esc(kurz[sp.id])+(sp.torhueter?'<small>TW</small>':'')+'</li>'; }).join('') + '</ul></div>';
   }
   return h + '</div>';
 }
