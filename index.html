@@ -122,6 +122,11 @@ label.field textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
 .opt{font-weight:500; text-transform:none; letter-spacing:0;}
 .hint-text{font-size:13px; color:var(--ink-dim); margin:8px 2px 0;}
 .player-list{margin-top:14px; display:grid; gap:6px;}
+.rc-liste{margin:10px 0 4px; display:grid; gap:6px;}
+.rc-eintrag{display:flex; gap:10px; align-items:center; padding:8px 10px; border:1.5px solid var(--line, #ddd); border-radius:10px; font-size:14px; cursor:pointer;}
+.rc-eintrag input{width:18px; height:18px; flex:none;}
+.rc-block{margin-bottom:16px;}
+.btn:disabled{opacity:.45; cursor:default;}
 .player-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
 .player-row .p-name{flex:1; min-width:120px; background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px; font-weight:600; color:var(--ink);}
 .player-row select{background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px 6px; font-size:13px; font-weight:700; color:var(--ink);}
@@ -384,6 +389,9 @@ var state = {
   ansicht: null,
   spielerModus: null,
   rudelCheckMeldung: null,
+  rudelCheckTermine: null,
+  rudelCheckGewaehlt: [],
+  rudelCheckLaedt: false,
   numTeams: 4,
   teamNames: [],
   teamGroups: [],
@@ -1002,6 +1010,77 @@ function spielerCardHtml(){
     '<p class="hint-text" style="margin:0 0 12px">'+info+'</p>' +
     '<div class="btnrow tight"><button class="btn ghost small" id="spielerSeite" type="button">Spieler einteilen &rarr;</button></div></div>';
 }
+// «Mit RudelCheck verbinden»: Termine und Events der nächsten 14 Tage wählen und deren Zugesagte übernehmen (Regeln in RudelCheckImport).
+function rudelCheckHtml(){
+  var verbunden = RudelCheckImport.zugangGueltig(rudelCheckZugangLesen(), Date.now());
+  var h = '<div class="field">Aus RudelCheck</div>';
+  if(!verbunden || !state.rudelCheckTermine){
+    return h + '<p class="hint-text" style="margin-top:0">Termine und Events der n&auml;chsten 14 Tage w&auml;hlen und die Zugesagten &uuml;bernehmen.</p>' +
+      '<div class="btnrow tight"><button class="btn ghost small" id="rcVerbinden" type="button"'+(state.rudelCheckLaedt?' disabled':'')+'>'+
+      (state.rudelCheckLaedt ? 'Wird geladen &hellip;' : (verbunden ? 'Termine aus RudelCheck laden' : 'Mit RudelCheck verbinden'))+'</button></div>';
+  }
+  if(!state.rudelCheckTermine.length) return h + '<p class="hint-text" style="margin-top:0">Keine Termine oder Events in den n&auml;chsten 14 Tagen.</p>';
+  h += '<div class="rc-liste">' + state.rudelCheckTermine.map(function(eintrag){
+    var schluessel = RudelCheckImport.schluessel(eintrag);
+    return '<label class="rc-eintrag"><input type="checkbox" data-rc="'+esc(schluessel)+'"'+(state.rudelCheckGewaehlt.indexOf(schluessel)!==-1?' checked':'')+'>'+
+      '<span>'+esc(RudelCheckImport.eintragBeschriftung(eintrag))+'</span></label>';
+  }).join('') + '</div>';
+  return h + '<div class="btnrow tight"><button class="btn primary small" id="rcUebernehmen" type="button"'+
+    (!state.rudelCheckGewaehlt.length || state.rudelCheckLaedt ? ' disabled' : '')+'>'+(state.rudelCheckLaedt ? 'Wird geladen &hellip;' : 'Zugesagte &uuml;bernehmen')+'</button></div>';
+}
+var RUDELCHECK = RudelCheckImport.rudelCheckAdresse(window.location.hostname);
+function rudelCheckZugangLesen(){
+  try { return JSON.parse(sessionStorage.getItem('rudelCheckZugang') || 'null'); } catch(e){ return null; }
+}
+function rudelCheckZugangSpeichern(zugang){
+  try { if(zugang) sessionStorage.setItem('rudelCheckZugang', JSON.stringify(zugang)); else sessionStorage.removeItem('rudelCheckZugang'); } catch(e){}
+}
+function rudelCheckMelden(text, istFehler){ state.rudelCheckLaedt = false; state.rudelCheckMeldung = {text: text, istFehler: istFehler}; renderAll(); }
+function rudelCheckAbrufen(adresse, init){
+  var zugang = rudelCheckZugangLesen();
+  init.headers = Object.assign({Authorization: 'Bearer ' + (zugang && zugang.zugang)}, init.headers || {});
+  init.credentials = 'omit'; init.cache = 'no-store';
+  state.rudelCheckLaedt = true; renderAll();
+  return fetch(adresse, init).then(function(antwort){
+    if(antwort.ok) return antwort.json().then(function(daten){ state.rudelCheckLaedt = false; return daten; });
+    if(antwort.status === 401){ rudelCheckZugangSpeichern(null); state.rudelCheckTermine = null; }
+    rudelCheckMelden(RudelCheckImport.fehlerText(antwort.status), true);
+    return null;
+  }, function(){ rudelCheckMelden(RudelCheckImport.fehlerText(null), true); return null; });
+}
+function rudelCheckTermineLaden(){
+  rudelCheckAbrufen(RudelCheckImport.termineAdresse(RUDELCHECK), {}).then(function(daten){
+    if(!daten) return;
+    state.rudelCheckTermine = daten.eintraege || [];
+    state.rudelCheckGewaehlt = [];
+    state.rudelCheckMeldung = null;
+    renderAll();
+  });
+}
+function rudelCheckSpielerUebernehmen(){
+  var auswahl = RudelCheckImport.auswahl(state.rudelCheckTermine, state.rudelCheckGewaehlt);
+  rudelCheckAbrufen(RudelCheckImport.spielerAdresse(RUDELCHECK), {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({auswahl: auswahl})
+  }).then(function(daten){
+    if(!daten) return;
+    var ergebnis = RudelCheckImport.spielerUebernehmen(state.spieler, daten);
+    state.spieler = ergebnis.liste;
+    if(!state.name && daten.titel) state.name = String(daten.titel).slice(0, 60);
+    state.rudelCheckGewaehlt = [];
+    rudelCheckMelden(RudelCheckImport.meldungNachUebernahme(daten.titel, ergebnis), false);
+  });
+}
+function rudelCheckVerbinden(){
+  if(RudelCheckImport.zugangGueltig(rudelCheckZugangLesen(), Date.now())){ rudelCheckTermineLaden(); return; }
+  var fenster = window.open(RudelCheckImport.verbindenAdresse(RUDELCHECK), 'rudelcheck', 'width=480,height=680');
+  if(!fenster) rudelCheckMelden(RudelCheckImport.FENSTER_BLOCKIERT, true);
+}
+window.addEventListener('message', function(ereignis){
+  var zugang = RudelCheckImport.zugangAusNachricht(ereignis.origin, ereignis.data, RUDELCHECK);
+  if(!zugang) return;
+  rudelCheckZugangSpeichern(zugang);
+  rudelCheckTermineLaden();
+});
 function spielerSeiteHtml(){
   var kopf = '<button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>';
   if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Duell-Einstufung</h2>' + duellHtml() + '</div>';
@@ -1016,7 +1095,7 @@ function spielerSeiteHtml(){
     '<p class="hint-text">'+(modus==='duell' ? 'Zwei Spieler treten gegeneinander an, du w&auml;hlst den st&auml;rkeren. Daraus entsteht die Rangfolge.' :
       modus==='kategorie' ? 'Jeder Spieler bekommt eine St&auml;rke von 1 (schwach) bis 5 (sehr stark).' : 'Zuerst den Modus w&auml;hlen.')+'</p></div>';
   if(!modus) return h;
-  h += '<div class="card"><h2><span class="n">2</span>Spieler</h2>' +
+  h += '<div class="card"><h2><span class="n">2</span>Spieler</h2><div class="rc-block">' + rudelCheckHtml() + '</div>' +
     '<label class="field">Spieler hinzuf&uuml;gen' +
       '<textarea id="spielerText" rows="4" placeholder="Ein Spieler pro Zeile, z.&nbsp;B.&#10;Anna Meier'+(modus==='kategorie'?', 4':'')+'&#10;Ben Keller'+(modus==='kategorie'?', 3':'')+', TW&#10;Cleo Frei"></textarea>' +
     '</label>' +
@@ -1055,6 +1134,15 @@ function wireSpielerCard(){
   }
   document.querySelectorAll('#modusChoice .choice').forEach(function(c){
     c.onclick = function(){ state.spielerModus = c.dataset.v; renderAll(); };
+  });
+  if(el('rcVerbinden')) el('rcVerbinden').onclick = rudelCheckVerbinden;
+  if(el('rcUebernehmen')) el('rcUebernehmen').onclick = rudelCheckSpielerUebernehmen;
+  document.querySelectorAll('.rc-liste input[data-rc]').forEach(function(feld){
+    feld.onchange = function(){
+      var schluessel = feld.dataset.rc;
+      state.rudelCheckGewaehlt = RudelCheckImport.auswahlUmschalten(state.rudelCheckGewaehlt, schluessel, feld.checked);
+      renderAll();
+    };
   });
   if(!el('spielerAdd')) return;
   el('spielerAdd').onclick = function(){
@@ -1583,22 +1671,6 @@ function ladeAusHash(){
   ensureTeamArrays();
   renderAll();
 }
-// «An Turniergenerator senden» in RudelCheck öffnet die Seite mit #rc=<Link>: Zugesagte abrufen und auf der Spieler-Seite anzeigen.
-function ladeAusRudelCheck(token){
-  history.replaceState(null, '', window.location.pathname + window.location.search);
-  function zeige(text, istFehler){ state.ansicht = 'spieler'; state.rudelCheckMeldung = {text: text, istFehler: istFehler}; renderAll(); }
-  zeige('Spieler werden aus RudelCheck geladen …', false);
-  fetch(RudelCheckImport.abrufAdresse(token), {credentials: 'omit', cache: 'no-store'}).then(function(antwort){
-    if(!antwort.ok){ zeige(RudelCheckImport.fehlerText(antwort.status), true); return; }
-    return antwort.json().then(function(daten){
-      var ergebnis = RudelCheckImport.spielerUebernehmen(state.spieler, daten);
-      state.spieler = ergebnis.liste;
-      if(!state.name && daten && daten.titel) state.name = String(daten.titel).slice(0, 60);
-      zeige(RudelCheckImport.meldungNachUebernahme(daten && daten.titel, ergebnis), false);
-    });
-  }).catch(function(){ zeige(RudelCheckImport.fehlerText(null), true); });
-}
-var rudelCheckToken = RudelCheckImport.tokenAusHash(window.location.hash);
 if(initialTournamentId && fbAvailable){
   state.tournamentId = initialTournamentId;
   zeigeLadeStatus('Turnier wird geladen &hellip;', false);
@@ -1619,9 +1691,6 @@ if(initialTournamentId && fbAvailable){
       ladeAusHash();
     }
   });
-} else if(rudelCheckToken){
-  ensureTeamArrays();
-  ladeAusRudelCheck(rudelCheckToken);
 } else {
   ladeAusHash();
 }

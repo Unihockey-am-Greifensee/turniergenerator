@@ -2,23 +2,57 @@ const test = require('node:test');
 const assert = require('node:assert');
 const RudelCheckImport = require('../src/domain/RudelCheckImport.js');
 
-test('Token aus dem Hash #rc=… lesen', () => {
-  assert.strictEqual(RudelCheckImport.tokenAusHash('#rc=abc.123.XyZ_-'), 'abc.123.XyZ_-');
-  assert.strictEqual(RudelCheckImport.tokenAusHash('#rc=a%2Eb'), 'a.b');
+test('Adresse von RudelCheck: lokal der Entwicklungsserver, sonst die echte App', () => {
+  assert.strictEqual(RudelCheckImport.rudelCheckAdresse('unihockey-am-greifensee.github.io'), 'https://rudelcheck.grizzlys.club');
+  assert.strictEqual(RudelCheckImport.rudelCheckAdresse('localhost'), 'http://localhost:5199');
+  assert.strictEqual(RudelCheckImport.rudelCheckAdresse('127.0.0.1'), 'http://localhost:5199');
 });
 
-test('Ohne #rc= gibt es kein Token, auch nicht beim geteilten Turnier-Hash #s=', () => {
-  assert.strictEqual(RudelCheckImport.tokenAusHash(''), null);
-  assert.strictEqual(RudelCheckImport.tokenAusHash('#s=eyJ2IjoxfQ'), null);
-  assert.strictEqual(RudelCheckImport.tokenAusHash('#rc='), null);
-  assert.strictEqual(RudelCheckImport.tokenAusHash(null), null);
+test('Adressen für Verbinden, Termine und Spieler', () => {
+  const rc = 'https://rudelcheck.grizzlys.club';
+  assert.strictEqual(RudelCheckImport.verbindenAdresse(rc), 'https://rudelcheck.grizzlys.club/#/turniergenerator-verbinden');
+  assert.strictEqual(RudelCheckImport.termineAdresse(rc), 'https://rudelcheck.grizzlys.club/api/turniergenerator/termine');
+  assert.strictEqual(RudelCheckImport.spielerAdresse(rc), 'https://rudelcheck.grizzlys.club/api/turniergenerator/spieler');
 });
 
-test('Abrufadresse zeigt auf die RudelCheck-Schnittstelle', () => {
+test('Zugang nur aus einer Nachricht von RudelCheck mit passendem Inhalt', () => {
+  const rc = 'https://rudelcheck.grizzlys.club';
+  const daten = { typ: 'rudelcheck-zugang', zugang: 'abc.def.ghi', gueltigBis: '2026-12-17T18:00:00.000Z' };
+  assert.deepStrictEqual(RudelCheckImport.zugangAusNachricht(rc, daten, rc), { zugang: 'abc.def.ghi', gueltigBis: '2026-12-17T18:00:00.000Z' });
+  assert.strictEqual(RudelCheckImport.zugangAusNachricht('https://boese.example', daten, rc), null);
+  assert.strictEqual(RudelCheckImport.zugangAusNachricht(rc, { ...daten, typ: 'anderes' }, rc), null);
+  assert.strictEqual(RudelCheckImport.zugangAusNachricht(rc, { ...daten, zugang: '' }, rc), null);
+  assert.strictEqual(RudelCheckImport.zugangAusNachricht(rc, null, rc), null);
+});
+
+test('Zugang gilt bis kurz vor dem Ablauf', () => {
+  const zugang = { zugang: 'a.b.c', gueltigBis: '2026-12-17T18:00:00.000Z' };
+  assert.strictEqual(RudelCheckImport.zugangGueltig(zugang, Date.parse('2026-12-17T17:00:00.000Z')), true);
+  assert.strictEqual(RudelCheckImport.zugangGueltig(zugang, Date.parse('2026-12-17T17:59:30.000Z')), false);
+  assert.strictEqual(RudelCheckImport.zugangGueltig(null, 0), false);
+  assert.strictEqual(RudelCheckImport.zugangGueltig({ zugang: 'a', gueltigBis: 'kaputt' }, 0), false);
+});
+
+test('Beschriftung eines Eintrags mit Wochentag, Datum, Zeit, Titel und Zusagen', () => {
   assert.strictEqual(
-    RudelCheckImport.abrufAdresse('a.b/c'),
-    'https://rudelcheck.grizzlys.club/api/turniergenerator/a.b%2Fc'
+    RudelCheckImport.eintragBeschriftung({ art: 'termin', id: '1', titel: 'U11 Training', datum: '2026-12-19', zeit: '10:00', zugesagt: 12 }),
+    'Sa 19.12. 10:00 · U11 Training · 12 zugesagt'
   );
+  assert.strictEqual(
+    RudelCheckImport.eintragBeschriftung({ art: 'event', id: '2', titel: 'Camp', datum: '2026-12-21', zeit: null, zugesagt: 1 }),
+    'Mo 21.12. · Camp · 1 zugesagt'
+  );
+});
+
+test('Auswahl für den Abruf aus den angekreuzten Schlüsseln, in der Reihenfolge der Liste', () => {
+  const eintraege = [
+    { art: 'termin', id: '7', titel: 'A', datum: '2026-12-19', zeit: null, zugesagt: 3 },
+    { art: 'event', id: '7', titel: 'B', datum: '2026-12-20', zeit: null, zugesagt: 4 },
+    { art: 'termin', id: '9', titel: 'C', datum: '2026-12-21', zeit: null, zugesagt: 5 }
+  ];
+  assert.strictEqual(RudelCheckImport.schluessel(eintraege[1]), 'event:7');
+  assert.deepStrictEqual(RudelCheckImport.auswahl(eintraege, ['termin:9', 'event:7', 'termin:99']),
+    [{ art: 'event', id: '7' }, { art: 'termin', id: '9' }]);
 });
 
 test('Spieler aus der Antwort werden mit Vor- und Nachname und Torhüter übernommen', () => {
@@ -68,8 +102,19 @@ test('Meldung nach der Übernahme nennt Titel, neue und doppelte Spieler', () =>
 });
 
 test('Fehlermeldung nach Antwort der Schnittstelle', () => {
-  assert.strictEqual(RudelCheckImport.fehlerText(410), 'Der Link aus RudelCheck ist abgelaufen. Bitte in RudelCheck nochmals «An Turniergenerator senden» tippen.');
-  assert.strictEqual(RudelCheckImport.fehlerText(404), 'Der Link aus RudelCheck stimmt nicht oder der Termin ist gelöscht.');
-  assert.strictEqual(RudelCheckImport.fehlerText(500), 'Die Spieler konnten nicht aus RudelCheck geladen werden. Bitte später nochmals versuchen.');
+  assert.strictEqual(RudelCheckImport.fehlerText(401), 'Die Verbindung zu RudelCheck ist abgelaufen. Bitte nochmals «Mit RudelCheck verbinden» tippen.');
+  assert.strictEqual(RudelCheckImport.fehlerText(403), 'Du hast kein Trainer-Konto in RudelCheck.');
+  assert.strictEqual(RudelCheckImport.fehlerText(404), 'Ein Termin oder Event gibt es nicht mehr oder ist für dich nicht freigegeben.');
+  assert.strictEqual(RudelCheckImport.fehlerText(500), 'Die Daten konnten nicht aus RudelCheck geladen werden. Bitte später nochmals versuchen.');
   assert.strictEqual(RudelCheckImport.fehlerText(null), 'Keine Verbindung zu RudelCheck. Bitte später nochmals versuchen.');
+});
+
+test('auswahlUmschalten: ankreuzen hängt an, abwählen entfernt, nichts doppelt', () => {
+  assert.deepStrictEqual(RudelCheckImport.auswahlUmschalten(['termin:1'], 'event:2', true), ['termin:1', 'event:2']);
+  assert.deepStrictEqual(RudelCheckImport.auswahlUmschalten(['termin:1', 'event:2'], 'termin:1', false), ['event:2']);
+  assert.deepStrictEqual(RudelCheckImport.auswahlUmschalten(['termin:1'], 'termin:1', true), ['termin:1']);
+});
+
+test('FENSTER_BLOCKIERT nennt die Abhilfe', () => {
+  assert.strictEqual(RudelCheckImport.FENSTER_BLOCKIERT, 'Das Fenster von RudelCheck wurde blockiert. Bitte Pop-ups für diese Seite erlauben.');
 });
