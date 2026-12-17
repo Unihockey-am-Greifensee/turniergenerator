@@ -370,6 +370,7 @@ tr.qualified td.team .rankbadge{background:var(--accent-soft); color:var(--accen
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
 <script src="src/domain/Spieler.js"></script>
+<script src="src/domain/RudelCheckImport.js"></script>
 <script src="src/domain/DuellRangliste.js"></script>
 <script src="src/domain/TeamEinteilung.js"></script>
 <script>
@@ -382,6 +383,7 @@ var state = {
   duell: null,
   ansicht: null,
   spielerModus: null,
+  rudelCheckMeldung: null,
   numTeams: 4,
   teamNames: [],
   teamGroups: [],
@@ -1004,6 +1006,8 @@ function spielerSeiteHtml(){
   var kopf = '<button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>';
   if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Duell-Einstufung</h2>' + duellHtml() + '</div>';
   var modus = einstufungsModus();
+  var meldung = state.rudelCheckMeldung;
+  if(meldung) kopf += '<div class="warn"'+(meldung.istFehler?' style="background:#fde8e6;border-color:#b3261e;color:#b3261e"':'')+'>'+esc(meldung.text)+'</div>';
   var h = kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">1</span>Einstufung</h2>' +
     '<div class="choice-row" id="modusChoice">' +
       '<div class="choice'+(modus==='kategorie'?' active':'')+'" data-v="kategorie">Kategorie (St&auml;rke 1&ndash;5)</div>' +
@@ -1041,7 +1045,7 @@ function wireSpielerCard(){
   function el(id){ return document.getElementById(id); }
   if(el('spielerSeite')) el('spielerSeite').onclick = function(){ state.ansicht = 'spieler'; renderAll(); window.scrollTo(0,0); };
   if(state.ansicht !== 'spieler') return;
-  el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; renderAll(); window.scrollTo(0,0); };
+  el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; state.rudelCheckMeldung = null; renderAll(); window.scrollTo(0,0); };
   if(state.duell){
     el('duelA').onclick = function(){ duellBeantworten(true); };
     el('duelB').onclick = function(){ duellBeantworten(false); };
@@ -1579,6 +1583,22 @@ function ladeAusHash(){
   ensureTeamArrays();
   renderAll();
 }
+// «An Turniergenerator senden» in RudelCheck öffnet die Seite mit #rc=<Link>: Zugesagte abrufen und auf der Spieler-Seite anzeigen.
+function ladeAusRudelCheck(token){
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+  function zeige(text, istFehler){ state.ansicht = 'spieler'; state.rudelCheckMeldung = {text: text, istFehler: istFehler}; renderAll(); }
+  zeige('Spieler werden aus RudelCheck geladen …', false);
+  fetch(RudelCheckImport.abrufAdresse(token), {credentials: 'omit', cache: 'no-store'}).then(function(antwort){
+    if(!antwort.ok){ zeige(RudelCheckImport.fehlerText(antwort.status), true); return; }
+    return antwort.json().then(function(daten){
+      var ergebnis = RudelCheckImport.spielerUebernehmen(state.spieler, daten);
+      state.spieler = ergebnis.liste;
+      if(!state.name && daten && daten.titel) state.name = String(daten.titel).slice(0, 60);
+      zeige(RudelCheckImport.meldungNachUebernahme(daten && daten.titel, ergebnis), false);
+    });
+  }).catch(function(){ zeige(RudelCheckImport.fehlerText(null), true); });
+}
+var rudelCheckToken = RudelCheckImport.tokenAusHash(window.location.hash);
 if(initialTournamentId && fbAvailable){
   state.tournamentId = initialTournamentId;
   zeigeLadeStatus('Turnier wird geladen &hellip;', false);
@@ -1599,6 +1619,9 @@ if(initialTournamentId && fbAvailable){
       ladeAusHash();
     }
   });
+} else if(rudelCheckToken){
+  ensureTeamArrays();
+  ladeAusRudelCheck(rudelCheckToken);
 } else {
   ladeAusHash();
 }
