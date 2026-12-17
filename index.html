@@ -136,13 +136,15 @@ label.field textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
 .player-row .p-del:hover{color:var(--ink);}
 .duel{text-align:center; padding:6px 0;}
 .duel-progress{font-size:13px; font-weight:700; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.06em;}
-.duel-q{font-family:'Bungee',sans-serif; font-size:20px; margin:10px 0 16px;}
-.duel-row{display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px;}
-.duel-btn{appearance:none; border:2px solid var(--ink); border-radius:12px; background:var(--surface); color:var(--ink); font-size:20px; font-weight:800; padding:26px 10px; cursor:pointer; word-break:break-word;}
-.duel-btn:hover, .duel-btn:active{background:var(--accent-soft); border-color:var(--accent);}
-.duel-or{font-size:13px; font-weight:700; color:var(--ink-dim);}
+.duel-q{font-family:'Bungee',sans-serif; font-size:20px; margin:10px 0 6px;}
+.duel-sub{font-size:14px; color:var(--ink-dim); margin:0 0 16px;}
+.duel-grid{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+.duel-btn{position:relative; appearance:none; border:2px solid var(--ink); border-radius:12px; background:var(--surface); color:var(--ink); font-size:20px; font-weight:800; padding:26px 10px; cursor:pointer; word-break:break-word;}
+.duel-btn:hover{border-color:var(--accent);}
+.duel-btn.gewaehlt{background:var(--accent-soft); border-color:var(--accent);}
+.duel-platz{position:absolute; top:6px; left:8px; min-width:26px; height:26px; line-height:26px; border-radius:13px; background:var(--accent); color:#fff; font-size:14px; font-weight:800;}
 .duel .btnrow{justify-content:center;}
-@media (max-width:640px){ .duel-row{grid-template-columns:1fr;} .duel-or{display:none;} }
+@media (max-width:640px){ .duel-grid{grid-template-columns:1fr;} .duel-btn{padding:18px 10px;} }
 .team-assign{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:16px;}
 @media (max-width:640px){ .team-assign{grid-template-columns:1fr;} }
 .team-box{border:2px solid var(--ink); border-radius:10px; padding:10px 12px; background:var(--surface-2);}
@@ -376,7 +378,7 @@ tr.qualified td.team .rankbadge{background:var(--accent-soft); color:var(--accen
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
 <script src="src/domain/Spieler.js"></script>
 <script src="src/domain/RudelCheckImport.js"></script>
-<script src="src/domain/DuellRangliste.js"></script>
+<script src="src/domain/GruppenEinstufung.js"></script>
 <script src="src/domain/TeamEinteilung.js"></script>
 <script>
 (function(){
@@ -931,12 +933,12 @@ function teamDotStyle(name, fallback){
   return 'background:'+c+'; border:1.5px solid rgba(0,0,0,.12);';
 }
 
-// ---------- Spieler, Duell-Einstufung und Teameinteilung (Logik in src/domain) ----------
+// ---------- Spieler, Einstufung (Kategorie oder Vergleich) und Teameinteilung (Logik in src/domain) ----------
 function spielerFindById(id){
   return state.spieler.filter(function(sp){ return sp.id === id; })[0];
 }
-function aktuelleDuellRangliste(){
-  return new DuellRangliste(state.duell.ids, state.duell.antworten);
+function aktuelleGruppenEinstufung(){
+  return new GruppenEinstufung(state.duell.ids, state.duell.antworten);
 }
 function teamOptionenHtml(gewaehlt){
   var h = '<option value="">ohne Team</option>';
@@ -953,7 +955,7 @@ function spielerZeileHtml(sp, modus){
         [1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+(sp.staerke===n?' selected':'')+'>'+n+'</option>'; }).join('') +
       '</select>' : '') +
     '<label class="p-tw"><input type="checkbox" class="p-tw-box"'+(sp.torhueter?' checked':'')+'> TW</label>' +
-    (modus==='duell' && sp.duell!=null ? '<span class="p-duell" title="Wertung aus der Duell-Einstufung">Duell '+sp.duell+'</span>' : '') +
+    (modus==='duell' && sp.duell!=null ? '<span class="p-duell" title="Wertung aus dem Vergleich">Vergleich '+sp.duell+'</span>' : '') +
     '<button class="p-del" type="button" title="Entfernen" aria-label="Spieler entfernen">&times;</button>' +
   '</div>';
 }
@@ -964,16 +966,22 @@ function einstufungsModus(){
   return null;
 }
 function duellHtml(){
-  var rangliste = aktuelleDuellRangliste();
-  var duell = rangliste.naechstesDuell();
-  var kurz = Spieler.kurznamen(state.spieler), nameA = kurz[duell.a], nameB = kurz[duell.b];
+  var einstufung = aktuelleGruppenEinstufung();
+  var gruppe = einstufung.naechsteGruppe(), fortschritt = einstufung.fortschritt(), getippt = state.duell.getippt;
+  var kurz = Spieler.kurznamen(state.spieler);
+  var knoepfe = gruppe.map(function(id){
+    var platz = getippt.indexOf(id);
+    return '<button class="duel-btn'+(platz>=0?' gewaehlt':'')+'" type="button" data-id="'+esc(id)+'">' +
+      (platz>=0 ? '<span class="duel-platz">'+(platz+1)+'</span>' : '') + esc(kurz[id]) + '</button>';
+  }).join('');
   return '<div class="duel">' +
-    '<div class="duel-progress">Duell '+(rangliste.anzahlAntworten()+1)+' &middot; h&ouml;chstens '+rangliste.hoechstzahlDuelle()+'</div>' +
-    '<div class="duel-q">Wer ist st&auml;rker?</div>' +
-    '<div class="duel-row"><button class="duel-btn" id="duelA" type="button">'+esc(nameA)+'</button><span class="duel-or">oder</span><button class="duel-btn" id="duelB" type="button">'+esc(nameB)+'</button></div>' +
-    '<div class="btnrow tight"><button class="btn ghost small" id="duelUndo" type="button"'+(rangliste.anzahlAntworten()?'':' disabled')+'>&larr; R&uuml;ckg&auml;ngig</button>' +
+    '<div class="duel-progress">Gruppe '+fortschritt.bildschirm+' von '+fortschritt.bildschirme+' &middot; Runde '+fortschritt.runde+' von '+fortschritt.runden+'</div>' +
+    '<div class="duel-q">Wer ist am st&auml;rksten?</div>' +
+    '<p class="duel-sub">Tippe die Spieler vom st&auml;rksten zum schw&auml;chsten an.</p>' +
+    '<div class="duel-grid">'+knoepfe+'</div>' +
+    '<div class="btnrow tight"><button class="btn ghost small" id="duelUndo" type="button"'+(getippt.length || einstufung.anzahlAntworten()?'':' disabled')+'>&larr; R&uuml;ckg&auml;ngig</button>' +
     '<button class="btn ghost small" id="duelCancel" type="button">Abbrechen</button></div>' +
-  '</div>';
+    '</div>';
 }
 function gewichtungsListe(){
   return state.spieler.map(function(sp){ return Spieler.fuerModus(sp, einstufungsModus()); });
@@ -1004,7 +1012,7 @@ function teamZuteilungHtml(){
 }
 function spielerCardHtml(){
   var eingeteilt = state.spieler.some(function(sp){ return sp.team != null; });
-  var info = !state.spieler.length ? 'Spieler erfassen, einstufen (Kategorie oder Duell) und automatisch in Teams einteilen.' :
+  var info = !state.spieler.length ? 'Spieler erfassen, einstufen (Kategorie oder Vergleich) und automatisch in Teams einteilen.' :
     state.spieler.length+' Spieler'+(eingeteilt ? ', in Teams eingeteilt' : ', noch nicht eingeteilt')+'.';
   return '<div class="card"><h2><span class="n">+</span>Spieler &amp; Teameinteilung <span class="opt">(optional)</span></h2>' +
     '<p class="hint-text" style="margin:0 0 12px">'+info+'</p>' +
@@ -1083,16 +1091,16 @@ window.addEventListener('message', function(ereignis){
 });
 function spielerSeiteHtml(){
   var kopf = '<button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>';
-  if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Duell-Einstufung</h2>' + duellHtml() + '</div>';
+  if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Vergleich</h2>' + duellHtml() + '</div>';
   var modus = einstufungsModus();
   var meldung = state.rudelCheckMeldung;
   if(meldung) kopf += '<div class="warn"'+(meldung.istFehler?' style="background:#fde8e6;border-color:#b3261e;color:#b3261e"':'')+'>'+esc(meldung.text)+'</div>';
   var h = kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">1</span>Einstufung</h2>' +
     '<div class="choice-row" id="modusChoice">' +
       '<div class="choice'+(modus==='kategorie'?' active':'')+'" data-v="kategorie">Kategorie (St&auml;rke 1&ndash;5)</div>' +
-      '<div class="choice'+(modus==='duell'?' active':'')+'" data-v="duell">Duell</div>' +
+      '<div class="choice'+(modus==='duell'?' active':'')+'" data-v="duell">Vergleich in Vierergruppen</div>' +
     '</div>' +
-    '<p class="hint-text">'+(modus==='duell' ? 'Zwei Spieler treten gegeneinander an, du w&auml;hlst den st&auml;rkeren. Daraus entsteht die Rangfolge.' :
+    '<p class="hint-text">'+(modus==='duell' ? 'Du siehst jeweils bis zu vier Spieler und tippst sie vom st&auml;rksten zum schw&auml;chsten an. Nach einigen Runden steht die Rangfolge, bei 24 Spielern nach 24 Gruppen.' :
       modus==='kategorie' ? 'Jeder Spieler bekommt eine St&auml;rke von 1 (schwach) bis 5 (sehr stark).' : 'Zuerst den Modus w&auml;hlen.')+'</p></div>';
   if(!modus) return h;
   h += '<div class="card"><h2><span class="n">2</span>Spieler</h2><div class="rc-block">' + rudelCheckHtml() + '</div>' +
@@ -1105,8 +1113,8 @@ function spielerSeiteHtml(){
     h += '<div class="player-list">' + state.spieler.map(function(sp){ return spielerZeileHtml(sp, modus); }).join('') + '</div>';
     if(modus==='duell'){
       var mitDuell = state.spieler.filter(function(sp){ return sp.duell != null; }).length;
-      if(mitDuell < state.spieler.length) h += '<div class="warn">'+(mitDuell ? 'Nicht alle Spieler haben eine Duell-Wertung.' : 'Noch keine Duell-Wertung.')+' Duell-Einstufung mit allen durchf&uuml;hren.</div>';
-      h += '<div class="btnrow tight"><button class="btn primary small" id="duellStart" type="button"'+(state.spieler.length<2?' disabled':'')+'>&#9876; '+(mitDuell?'Duell neu starten':'Duell starten')+'</button></div>';
+      if(mitDuell < state.spieler.length) h += '<div class="warn">'+(mitDuell ? 'Nicht alle Spieler haben eine Vergleichs-Wertung.' : 'Noch keine Vergleichs-Wertung.')+' Vergleich mit allen durchf&uuml;hren.</div>';
+      h += '<div class="btnrow tight"><button class="btn primary small" id="duellStart" type="button"'+(state.spieler.length<2?' disabled':'')+'>&#9876; '+(mitDuell?'Vergleich neu starten':'Vergleich starten')+'</button></div>';
     }
     h += '<div class="btnrow tight"><button class="btn ghost small" id="spielerLeeren" type="button">Alle entfernen</button></div>';
   }
@@ -1126,9 +1134,14 @@ function wireSpielerCard(){
   if(state.ansicht !== 'spieler') return;
   el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; state.rudelCheckMeldung = null; renderAll(); window.scrollTo(0,0); };
   if(state.duell){
-    el('duelA').onclick = function(){ duellBeantworten(true); };
-    el('duelB').onclick = function(){ duellBeantworten(false); };
-    el('duelUndo').onclick = function(){ state.duell.antworten = aktuelleDuellRangliste().rueckgaengig().antworten(); renderAll(); };
+    document.querySelectorAll('.duel-btn').forEach(function(knopf){
+      knopf.onclick = function(){ gruppenSpielerAntippen(knopf.dataset.id); };
+    });
+    el('duelUndo').onclick = function(){
+      if(state.duell.getippt.length) state.duell.getippt = GruppenEinstufung.letztenTippZuruecknehmen(state.duell.getippt);
+      else state.duell.antworten = aktuelleGruppenEinstufung().rueckgaengig().antworten();
+      renderAll();
+    };
     el('duelCancel').onclick = function(){ state.duell = null; renderAll(); };
     return;
   }
@@ -1153,7 +1166,7 @@ function wireSpielerCard(){
   };
   if(!el('spielerLeeren')) return;
   if(el('duellStart')) el('duellStart').onclick = function(){
-    state.duell = {ids: state.spieler.map(function(sp){ return sp.id; }), antworten: []};
+    state.duell = {ids: state.spieler.map(function(sp){ return sp.id; }), antworten: [], getippt: []};
     renderAll(); window.scrollTo(0,0);
   };
   if(el('teamsBilden')) el('teamsBilden').onclick = function(){
@@ -1177,10 +1190,14 @@ function wireSpielerCard(){
     row.querySelector('.p-team').onchange = function(){ sp.team = this.value === '' ? null : parseInt(this.value,10); renderAll(); };
   });
 }
-function duellBeantworten(neuerIstStaerker){
-  var rangliste = aktuelleDuellRangliste().antworte(neuerIstStaerker);
-  if(!rangliste.istFertig()){ state.duell.antworten = rangliste.antworten(); renderAll(); return; }
-  var punkte = rangliste.punkte();
+function gruppenSpielerAntippen(spielerId){
+  var einstufung = aktuelleGruppenEinstufung(), gruppe = einstufung.naechsteGruppe();
+  state.duell.getippt = GruppenEinstufung.antippen(state.duell.getippt, spielerId, gruppe);
+  if(!GruppenEinstufung.reihenfolgeKomplett(state.duell.getippt, gruppe)){ renderAll(); return; }
+  einstufung = einstufung.antworte(state.duell.getippt);
+  state.duell.getippt = [];
+  if(!einstufung.istFertig()){ state.duell.antworten = einstufung.antworten(); renderAll(); return; }
+  var punkte = einstufung.punkte();
   state.spieler.forEach(function(sp){ if(punkte[sp.id] != null) sp.duell = punkte[sp.id]; });
   state.duell = null;
   renderAll();
