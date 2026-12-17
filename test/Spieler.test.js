@@ -107,3 +107,10 @@ test('Zum Teilen wird der Kurzname verwendet, nicht der volle Name', () => {
   const s = Spieler.neu('s1', 'Anna Meier', 4, false);
   assert.strictEqual(Spieler.zumTeilen(s, 'Anna M.').name, 'Anna M.');
 });
+
+test('Für den Modus Kategorie zählt nur die Stärke, für Duell nur die Duell-Wertung', () => {
+  const s = { id: 's1', name: 'A', staerke: 5, duell: 1, torhueter: false, team: null };
+  assert.strictEqual(Spieler.gewicht(Spieler.fuerModus(s, 'kategorie')), 5);
+  assert.strictEqual(Spieler.gewicht(Spieler.fuerModus(s, 'duell')), 1);
+  assert.strictEqual(s.duell, 1, 'Original bleibt unverändert');
+});

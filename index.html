@@ -380,6 +380,8 @@ var state = {
   name: "",
   spieler: [],
   duell: null,
+  ansicht: null,
+  spielerModus: null,
   numTeams: 4,
   teamNames: [],
   teamGroups: [],
@@ -933,16 +935,23 @@ function teamOptionenHtml(gewaehlt){
   }
   return h;
 }
-function spielerZeileHtml(sp){
+function spielerZeileHtml(sp, modus){
   return '<div class="player-row" data-id="'+sp.id+'">' +
     '<input class="p-name" value="'+esc(sp.name)+'" maxlength="40">' +
-    '<select class="p-staerke" title="St&auml;rke 1&ndash;5"><option value="">St&auml;rke &ndash;</option>' +
-      [1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+(sp.staerke===n?' selected':'')+'>'+n+'</option>'; }).join('') +
-    '</select>' +
+    (modus==='kategorie' ?
+      '<select class="p-staerke" title="St&auml;rke 1&ndash;5"><option value="">St&auml;rke &ndash;</option>' +
+        [1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+(sp.staerke===n?' selected':'')+'>'+n+'</option>'; }).join('') +
+      '</select>' : '') +
     '<label class="p-tw"><input type="checkbox" class="p-tw-box"'+(sp.torhueter?' checked':'')+'> TW</label>' +
-    (sp.duell!=null ? '<span class="p-duell" title="Wertung aus der Duell-Einstufung">Duell '+sp.duell+'</span>' : '') +
+    (modus==='duell' && sp.duell!=null ? '<span class="p-duell" title="Wertung aus der Duell-Einstufung">Duell '+sp.duell+'</span>' : '') +
     '<button class="p-del" type="button" title="Entfernen" aria-label="Spieler entfernen">&times;</button>' +
   '</div>';
+}
+function einstufungsModus(){
+  if(state.spielerModus) return state.spielerModus;
+  if(state.spieler.some(function(sp){ return sp.duell != null; })) return 'duell';
+  if(state.spieler.some(function(sp){ return sp.staerke != null; })) return 'kategorie';
+  return null;
 }
 function duellHtml(){
   var rangliste = aktuelleDuellRangliste();
@@ -956,9 +965,12 @@ function duellHtml(){
     '<button class="btn ghost small" id="duelCancel" type="button">Abbrechen</button></div>' +
   '</div>';
 }
+function gewichtungsListe(){
+  return state.spieler.map(function(sp){ return Spieler.fuerModus(sp, einstufungsModus()); });
+}
 function teamZuteilungHtml(){
   var kurz = Spieler.kurznamen(state.spieler);
-  var summen = TeamEinteilung.summen(state.spieler, state.spieler.map(function(sp){ return sp.team; }), state.numTeams);
+  var summen = TeamEinteilung.summen(gewichtungsListe(), state.spieler.map(function(sp){ return sp.team; }), state.numTeams);
   var h = '<div class="team-assign">';
   for(var t=0;t<state.numTeams;t++){
     var mitglieder = state.spieler.filter(function(sp){ return sp.team === t; });
@@ -981,31 +993,55 @@ function teamZuteilungHtml(){
   return h + '</div>';
 }
 function spielerCardHtml(){
-  var kopf = '<div class="card"><h2><span class="n">+</span>Spieler &amp; Teameinteilung <span class="opt">(optional)</span></h2>';
-  if(state.duell) return kopf + duellHtml() + '</div>';
-  var h = kopf +
+  var eingeteilt = state.spieler.some(function(sp){ return sp.team != null; });
+  var info = !state.spieler.length ? 'Spieler erfassen, einstufen (Kategorie oder Duell) und automatisch in Teams einteilen.' :
+    state.spieler.length+' Spieler'+(eingeteilt ? ', in Teams eingeteilt' : ', noch nicht eingeteilt')+'.';
+  return '<div class="card"><h2><span class="n">+</span>Spieler &amp; Teameinteilung <span class="opt">(optional)</span></h2>' +
+    '<p class="hint-text" style="margin:0 0 12px">'+info+'</p>' +
+    '<div class="btnrow tight"><button class="btn ghost small" id="spielerSeite" type="button">Spieler einteilen &rarr;</button></div></div>';
+}
+function spielerSeiteHtml(){
+  var kopf = '<button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>';
+  if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Duell-Einstufung</h2>' + duellHtml() + '</div>';
+  var modus = einstufungsModus();
+  var h = kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">1</span>Einstufung</h2>' +
+    '<div class="choice-row" id="modusChoice">' +
+      '<div class="choice'+(modus==='kategorie'?' active':'')+'" data-v="kategorie">Kategorie (St&auml;rke 1&ndash;5)</div>' +
+      '<div class="choice'+(modus==='duell'?' active':'')+'" data-v="duell">Duell</div>' +
+    '</div>' +
+    '<p class="hint-text">'+(modus==='duell' ? 'Zwei Spieler treten gegeneinander an, du w&auml;hlst den st&auml;rkeren. Daraus entsteht die Rangfolge.' :
+      modus==='kategorie' ? 'Jeder Spieler bekommt eine St&auml;rke von 1 (schwach) bis 5 (sehr stark).' : 'Zuerst den Modus w&auml;hlen.')+'</p></div>';
+  if(!modus) return h;
+  h += '<div class="card"><h2><span class="n">2</span>Spieler</h2>' +
     '<label class="field">Spieler hinzuf&uuml;gen' +
-      '<textarea id="spielerText" rows="4" placeholder="Ein Spieler pro Zeile, z.&nbsp;B.&#10;Anna, 4&#10;Ben, 3, TW&#10;Cleo"></textarea>' +
+      '<textarea id="spielerText" rows="4" placeholder="Ein Spieler pro Zeile, z.&nbsp;B.&#10;Anna Meier'+(modus==='kategorie'?', 4':'')+'&#10;Ben Keller'+(modus==='kategorie'?', 3':'')+', TW&#10;Cleo Frei"></textarea>' +
     '</label>' +
-    '<p class="hint-text">Name, dann St&auml;rke 1&ndash;5 (5 = sehr stark), &laquo;TW&raquo; f&uuml;r Torh&uuml;ter. Liste aus Excel oder WhatsApp einf&uuml;gen; auf dem iPhone geht auch &laquo;Text aus Foto&raquo; im Textfeld.</p>' +
+    '<p class="hint-text">Vorname und Nachname. Angezeigt wird &laquo;Anna M.&raquo;, bei Verwechslung mit mehr Buchstaben. &laquo;TW&raquo; = Torh&uuml;ter. Liste aus Excel oder WhatsApp einf&uuml;gen; auf dem iPhone geht auch &laquo;Text aus Foto&raquo;.</p>' +
     '<div class="btnrow tight"><button class="btn ghost small" id="spielerAdd" type="button">Spieler &uuml;bernehmen</button></div>';
-  if(!state.spieler.length) return h + '</div>';
-  var mitDuell = state.spieler.filter(function(sp){ return sp.duell != null; }).length;
-  h += '<div class="player-list">' + state.spieler.map(spielerZeileHtml).join('') + '</div>';
-  if(mitDuell && mitDuell < state.spieler.length){
-    h += '<div class="warn">Nicht alle Spieler haben eine Duell-Wertung. F&uuml;r faire Teams die Duell-Einstufung mit allen wiederholen.</div>';
+  if(state.spieler.length){
+    h += '<div class="player-list">' + state.spieler.map(function(sp){ return spielerZeileHtml(sp, modus); }).join('') + '</div>';
+    if(modus==='duell'){
+      var mitDuell = state.spieler.filter(function(sp){ return sp.duell != null; }).length;
+      if(mitDuell < state.spieler.length) h += '<div class="warn">'+(mitDuell ? 'Nicht alle Spieler haben eine Duell-Wertung.' : 'Noch keine Duell-Wertung.')+' Duell-Einstufung mit allen durchf&uuml;hren.</div>';
+      h += '<div class="btnrow tight"><button class="btn primary small" id="duellStart" type="button"'+(state.spieler.length<2?' disabled':'')+'>&#9876; '+(mitDuell?'Duell neu starten':'Duell starten')+'</button></div>';
+    }
+    h += '<div class="btnrow tight"><button class="btn ghost small" id="spielerLeeren" type="button">Alle entfernen</button></div>';
   }
-  h += '<p class="hint-text">'+state.spieler.length+' Spieler &middot; '+state.numTeams+' Teams (Anzahl oben einstellbar). Gewicht = St&auml;rke, bei Duell-Wertung das Mittel aus beiden.</p>' +
-    '<div class="btnrow tight">' +
-      '<button class="btn ghost small" id="duellStart" type="button"'+(state.spieler.length<2?' disabled':'')+'>&#9876; Duell-Einstufung</button>' +
-      '<button class="btn primary small" id="teamsBilden" type="button">'+(state.spieler.some(function(sp){ return sp.team!=null; })?'Neu einteilen':'Teams einteilen')+'</button>' +
-      '<button class="btn ghost small" id="spielerLeeren" type="button">Alle entfernen</button>' +
-    '</div>';
-  if(state.spieler.some(function(sp){ return sp.team != null; })) h += teamZuteilungHtml();
-  return h + '</div>';
+  h += '</div>';
+  if(state.spieler.length){
+    var eingeteilt = state.spieler.some(function(sp){ return sp.team != null; });
+    h += '<div class="card"><h2><span class="n">3</span>Teams</h2>' +
+      '<p class="hint-text" style="margin-top:0">'+state.spieler.length+' Spieler auf '+state.numTeams+' Teams (Anzahl auf der Einstellungsseite).</p>' +
+      '<div class="btnrow tight"><button class="btn primary small" id="teamsBilden" type="button">'+(eingeteilt?'Neu einteilen':'Teams einteilen')+'</button></div>' +
+      (eingeteilt ? teamZuteilungHtml() : '') + '</div>';
+  }
+  return h;
 }
 function wireSpielerCard(){
   function el(id){ return document.getElementById(id); }
+  if(el('spielerSeite')) el('spielerSeite').onclick = function(){ state.ansicht = 'spieler'; renderAll(); window.scrollTo(0,0); };
+  if(state.ansicht !== 'spieler') return;
+  el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; renderAll(); window.scrollTo(0,0); };
   if(state.duell){
     el('duelA').onclick = function(){ duellBeantworten(true); };
     el('duelB').onclick = function(){ duellBeantworten(false); };
@@ -1013,24 +1049,34 @@ function wireSpielerCard(){
     el('duelCancel').onclick = function(){ state.duell = null; renderAll(); };
     return;
   }
+  document.querySelectorAll('#modusChoice .choice').forEach(function(c){
+    c.onclick = function(){ state.spielerModus = c.dataset.v; renderAll(); };
+  });
+  if(!el('spielerAdd')) return;
   el('spielerAdd').onclick = function(){
     var neue = Spieler.ausText(el('spielerText').value, Spieler.naechsteNummer(state.spieler));
     if(!neue.length) return;
     state.spieler = state.spieler.concat(neue);
     renderAll();
   };
-  if(!el('teamsBilden')) return;
-  el('duellStart').onclick = function(){
+  if(!el('spielerLeeren')) return;
+  if(el('duellStart')) el('duellStart').onclick = function(){
     state.duell = {ids: state.spieler.map(function(sp){ return sp.id; }), antworten: []};
+    renderAll(); window.scrollTo(0,0);
+  };
+  if(el('teamsBilden')) el('teamsBilden').onclick = function(){
+    var kopien = gewichtungsListe();
+    TeamEinteilung.einteilen(kopien, state.numTeams);
+    kopien.forEach(function(k, i){ state.spieler[i].team = k.team; });
     renderAll();
   };
-  el('teamsBilden').onclick = function(){ TeamEinteilung.einteilen(state.spieler, state.numTeams); renderAll(); };
   el('spielerLeeren').onclick = function(){ state.spieler = []; renderAll(); };
   document.querySelectorAll('.player-list .player-row').forEach(function(row){
     var sp = spielerFindById(row.dataset.id);
     row.querySelector('.p-name').oninput = function(){ sp.name = this.value; };
     row.querySelector('.p-name').onchange = function(){ renderAll(); };
-    row.querySelector('.p-staerke').onchange = function(){ sp.staerke = this.value ? parseInt(this.value,10) : null; renderAll(); };
+    var staerke = row.querySelector('.p-staerke');
+    if(staerke) staerke.onchange = function(){ sp.staerke = this.value ? parseInt(this.value,10) : null; renderAll(); };
     row.querySelector('.p-tw-box').onchange = function(){ sp.torhueter = this.checked; renderAll(); };
     row.querySelector('.p-del').onclick = function(){ state.spieler = state.spieler.filter(function(x){ return x !== sp; }); renderAll(); };
   });
@@ -1064,6 +1110,11 @@ function renderSetup(){
   var el = document.getElementById('setup');
   if(!state.editing){
     el.innerHTML = '';
+    return;
+  }
+  if(state.ansicht === 'spieler'){
+    el.innerHTML = spielerSeiteHtml();
+    wireSpielerCard();
     return;
   }
 
@@ -1242,6 +1293,7 @@ function renderSetup(){
     state.matches = generateSchedule();
     state.generated = true;
     state.editing = false;
+    state.ansicht = null;
     if(fbAvailable){
       var isNew = !state.tournamentId;
       if(isNew) state.tournamentId = genTournamentId();
@@ -1514,7 +1566,7 @@ document.getElementById('year').textContent = new Date().getFullYear();
 
 ['gearBtn','gearBtnMobile'].forEach(function(id){
   var b = document.getElementById(id);
-  if(b) b.onclick = function(){ state.editing = true; renderAll(); window.scrollTo(0,0); };
+  if(b) b.onclick = function(){ state.editing = true; state.ansicht = null; renderAll(); window.scrollTo(0,0); };
 });
 
 var initialTournamentId = getQueryParam('t');

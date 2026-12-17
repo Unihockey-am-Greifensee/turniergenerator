@@ -50,6 +50,15 @@
     return STANDARD_GEWICHT;
   };
 
+  /* Kopie, in der nur die Wertung des gewählten Modus ('kategorie' = Stärke, 'duell') zählt. */
+  Spieler.fuerModus = function (spieler, modus) {
+    var kopie = {};
+    Object.keys(spieler).forEach(function (schluessel) { kopie[schluessel] = spieler[schluessel]; });
+    if (modus === 'kategorie') kopie.duell = null;
+    if (modus === 'duell') kopie.staerke = null;
+    return kopie;
+  };
+
   /* Nächste freie Id-Nummer (grösste vorhandene s<n> plus 1). */
   Spieler.naechsteNummer = function (liste) {
     var hoechste = 0;
