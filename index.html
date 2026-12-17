@@ -112,6 +112,46 @@ label.field input:focus, label.field select:focus, .teamname:focus{
 }
 
 .btnrow{display:flex; gap:10px; margin-top:18px;}
+.btnrow.tight{margin-top:10px; flex-wrap:wrap;}
+.btn.small{padding:10px 14px; font-size:14px;}
+label.field textarea{
+  background:var(--surface-2); border:1px solid var(--line); border-radius:8px;
+  padding:9px 10px; font-size:14.5px; color:var(--ink); font-weight:600; font-family:inherit; resize:vertical;
+}
+label.field textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
+.opt{font-weight:500; text-transform:none; letter-spacing:0;}
+.hint-text{font-size:13px; color:var(--ink-dim); margin:8px 2px 0;}
+.player-list{margin-top:14px; display:grid; gap:6px;}
+.player-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
+.player-row .p-name{flex:1; min-width:120px; background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px; font-weight:600; color:var(--ink);}
+.player-row select{background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px 6px; font-size:13px; font-weight:700; color:var(--ink);}
+.player-row .p-tw{display:flex; align-items:center; gap:4px; font-size:12.5px; font-weight:700; color:var(--ink-dim); cursor:pointer;}
+.player-row .p-duell{font-size:12px; font-weight:700; color:var(--accent-ink);}
+.player-row .p-del{border:none; background:transparent; font-size:20px; line-height:1; color:var(--ink-dim); cursor:pointer; padding:2px 6px;}
+.player-row .p-del:hover{color:var(--ink);}
+.duel{text-align:center; padding:6px 0;}
+.duel-progress{font-size:13px; font-weight:700; color:var(--ink-dim); text-transform:uppercase; letter-spacing:.06em;}
+.duel-q{font-family:'Bungee',sans-serif; font-size:20px; margin:10px 0 16px;}
+.duel-row{display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:12px;}
+.duel-btn{appearance:none; border:2px solid var(--ink); border-radius:12px; background:var(--surface); color:var(--ink); font-size:20px; font-weight:800; padding:26px 10px; cursor:pointer; word-break:break-word;}
+.duel-btn:hover, .duel-btn:active{background:var(--accent-soft); border-color:var(--accent);}
+.duel-or{font-size:13px; font-weight:700; color:var(--ink-dim);}
+.duel .btnrow{justify-content:center;}
+@media (max-width:640px){ .duel-row{grid-template-columns:1fr;} .duel-or{display:none;} }
+.team-assign{display:grid; grid-template-columns:repeat(2,1fr); gap:12px; margin-top:16px;}
+@media (max-width:640px){ .team-assign{grid-template-columns:1fr;} }
+.team-box{border:2px solid var(--ink); border-radius:10px; padding:10px 12px; background:var(--surface-2);}
+.team-box-head{display:flex; align-items:center; gap:8px; font-weight:800; font-size:14.5px; margin-bottom:6px;}
+.team-box-head .sum{margin-left:auto; font-size:12px; font-weight:700; color:var(--ink-dim);}
+.team-box .player-row{margin:4px 0;}
+.team-box .p-label{flex:1; font-size:14px; font-weight:600;}
+.roster{display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:12px; margin-bottom:24px;}
+.roster-card{border:2px solid var(--ink); border-radius:10px; padding:10px 14px; background:var(--surface);}
+.roster-head{display:flex; align-items:center; gap:8px; font-weight:800; font-size:14.5px; margin-bottom:6px;}
+.roster-head small{margin-left:auto; font-weight:600; color:var(--ink-dim);}
+.roster-card ul{list-style:none; margin:0; padding:0; font-size:14px; font-weight:600;}
+.roster-card li{padding:2px 0;}
+.roster-card li small{color:var(--accent-ink); font-weight:700; margin-left:4px;}
 .btn{
   appearance:none; border-radius:8px; padding:14px 20px; font-size:15.5px; font-weight:700;
   cursor:pointer; letter-spacing:.01em; transition:filter .12s ease-out;
@@ -329,12 +369,17 @@ tr.qualified td.team .rankbadge{background:var(--accent-soft); color:var(--accen
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-database-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.13.2/firebase-auth-compat.js"></script>
+<script src="src/domain/Spieler.js"></script>
+<script src="src/domain/DuellRangliste.js"></script>
+<script src="src/domain/TeamEinteilung.js"></script>
 <script>
 (function(){
 
 // ---------- state ----------
 var state = {
   name: "",
+  spieler: [],
+  duell: null,
   numTeams: 4,
   teamNames: [],
   teamGroups: [],
@@ -375,6 +420,7 @@ function ensureTeamArrays(){
   state.teamNames.length = n;
   while(state.teamGroups.length < n){ state.teamGroups.push(state.teamGroups.length % 2 === 0 ? 'A' : 'B'); }
   state.teamGroups.length = n;
+  state.spieler.forEach(function(sp){ if(sp.team != null && sp.team >= n) sp.team = null; });
 }
 ensureTeamArrays();
 
@@ -415,6 +461,7 @@ function buildConfigPayload(){
   });
   return {
     name:state.name,
+    spieler:state.spieler.map(Spieler.zumTeilen),
     numTeams:state.numTeams, teamNames:state.teamNames, teamGroups:state.teamGroups,
     numGroups:state.numGroups, numFields:state.numFields, scheduleMode:state.scheduleMode,
     start:state.start, end:state.end, matchDuration:state.matchDuration,
@@ -467,6 +514,7 @@ function loadTournamentFromFirebase(id){
     var cfg = snap.val();
     if(!cfg) throw new Error('not_found');
     state.name=cfg.name||"";
+    state.spieler=(cfg.spieler||[]).map(Spieler.ausGespeichert);
     state.numTeams=cfg.numTeams; state.teamNames=cfg.teamNames; state.teamGroups=cfg.teamGroups;
     state.numGroups=cfg.numGroups; state.numFields=cfg.numFields; state.scheduleMode=cfg.scheduleMode;
     state.start=cfg.start; state.end=cfg.end; state.matchDuration=cfg.matchDuration;
@@ -523,6 +571,7 @@ function tryLoadFromHash(){
     var data = JSON.parse(fromBase64Url(h.slice(3)));
     if(!data || data.v!==1) return false;
     state.name=data.name||"";
+    state.spieler=(data.spieler||[]).map(Spieler.ausGespeichert);
     state.numTeams=data.numTeams; state.teamNames=data.teamNames; state.teamGroups=data.teamGroups;
     state.numGroups=data.numGroups; state.numFields=data.numFields; state.scheduleMode=data.scheduleMode;
     state.start=data.start; state.end=data.end; state.matchDuration=data.matchDuration;
@@ -870,6 +919,145 @@ function teamDotStyle(name, fallback){
   return 'background:'+c+'; border:1.5px solid rgba(0,0,0,.12);';
 }
 
+// ---------- Spieler, Duell-Einstufung und Teameinteilung (Logik in src/domain) ----------
+function spielerFindById(id){
+  return state.spieler.filter(function(sp){ return sp.id === id; })[0];
+}
+function aktuelleDuellRangliste(){
+  return new DuellRangliste(state.duell.ids, state.duell.antworten);
+}
+function teamOptionenHtml(gewaehlt){
+  var h = '<option value="">ohne Team</option>';
+  for(var t=0;t<state.numTeams;t++){
+    h += '<option value="'+t+'"'+(gewaehlt===t?' selected':'')+'>'+esc(state.teamNames[t])+'</option>';
+  }
+  return h;
+}
+function spielerZeileHtml(sp){
+  return '<div class="player-row" data-id="'+sp.id+'">' +
+    '<input class="p-name" value="'+esc(sp.name)+'" maxlength="40">' +
+    '<select class="p-staerke" title="St&auml;rke 1&ndash;5"><option value="">St&auml;rke &ndash;</option>' +
+      [1,2,3,4,5].map(function(n){ return '<option value="'+n+'"'+(sp.staerke===n?' selected':'')+'>'+n+'</option>'; }).join('') +
+    '</select>' +
+    '<label class="p-tw"><input type="checkbox" class="p-tw-box"'+(sp.torhueter?' checked':'')+'> TW</label>' +
+    (sp.duell!=null ? '<span class="p-duell" title="Wertung aus der Duell-Einstufung">Duell '+sp.duell+'</span>' : '') +
+    '<button class="p-del" type="button" title="Entfernen" aria-label="Spieler entfernen">&times;</button>' +
+  '</div>';
+}
+function duellHtml(){
+  var rangliste = aktuelleDuellRangliste();
+  var duell = rangliste.naechstesDuell();
+  var nameA = spielerFindById(duell.a).name, nameB = spielerFindById(duell.b).name;
+  return '<div class="duel">' +
+    '<div class="duel-progress">Duell '+(rangliste.anzahlAntworten()+1)+' &middot; h&ouml;chstens '+rangliste.hoechstzahlDuelle()+'</div>' +
+    '<div class="duel-q">Wer ist st&auml;rker?</div>' +
+    '<div class="duel-row"><button class="duel-btn" id="duelA" type="button">'+esc(nameA)+'</button><span class="duel-or">oder</span><button class="duel-btn" id="duelB" type="button">'+esc(nameB)+'</button></div>' +
+    '<div class="btnrow tight"><button class="btn ghost small" id="duelUndo" type="button"'+(rangliste.anzahlAntworten()?'':' disabled')+'>&larr; R&uuml;ckg&auml;ngig</button>' +
+    '<button class="btn ghost small" id="duelCancel" type="button">Abbrechen</button></div>' +
+  '</div>';
+}
+function teamZuteilungHtml(){
+  var summen = TeamEinteilung.summen(state.spieler, state.spieler.map(function(sp){ return sp.team; }), state.numTeams);
+  var h = '<div class="team-assign">';
+  for(var t=0;t<state.numTeams;t++){
+    var mitglieder = state.spieler.filter(function(sp){ return sp.team === t; });
+    h += '<div class="team-box"><div class="team-box-head"><span class="team-dot" style="'+teamDotStyle(state.teamNames[t], null)+'"></span>'+esc(state.teamNames[t]) +
+      '<span class="sum">'+summen[t].anzahl+' Spieler &middot; Summe '+summen[t].gewicht+(summen[t].torhueter?' &middot; '+summen[t].torhueter+' TW':'')+'</span></div>';
+    mitglieder.forEach(function(sp){
+      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(sp.name)+(sp.torhueter?' <small>TW</small>':'')+'</span>' +
+        '<select class="p-team">'+teamOptionenHtml(sp.team)+'</select></div>';
+    });
+    h += '</div>';
+  }
+  var ohneTeam = state.spieler.filter(function(sp){ return sp.team == null; });
+  if(ohneTeam.length){
+    h += '<div class="team-box"><div class="team-box-head">Ohne Team</div>';
+    ohneTeam.forEach(function(sp){
+      h += '<div class="player-row" data-id="'+sp.id+'"><span class="p-label">'+esc(sp.name)+'</span><select class="p-team">'+teamOptionenHtml(null)+'</select></div>';
+    });
+    h += '</div>';
+  }
+  return h + '</div>';
+}
+function spielerCardHtml(){
+  var kopf = '<div class="card"><h2><span class="n">+</span>Spieler &amp; Teameinteilung <span class="opt">(optional)</span></h2>';
+  if(state.duell) return kopf + duellHtml() + '</div>';
+  var h = kopf +
+    '<label class="field">Spieler hinzuf&uuml;gen' +
+      '<textarea id="spielerText" rows="4" placeholder="Ein Spieler pro Zeile, z.&nbsp;B.&#10;Anna, 4&#10;Ben, 3, TW&#10;Cleo"></textarea>' +
+    '</label>' +
+    '<p class="hint-text">Name, dann St&auml;rke 1&ndash;5 (5 = sehr stark), &laquo;TW&raquo; f&uuml;r Torh&uuml;ter. Liste aus Excel oder WhatsApp einf&uuml;gen; auf dem iPhone geht auch &laquo;Text aus Foto&raquo; im Textfeld.</p>' +
+    '<div class="btnrow tight"><button class="btn ghost small" id="spielerAdd" type="button">Spieler &uuml;bernehmen</button></div>';
+  if(!state.spieler.length) return h + '</div>';
+  var mitDuell = state.spieler.filter(function(sp){ return sp.duell != null; }).length;
+  h += '<div class="player-list">' + state.spieler.map(spielerZeileHtml).join('') + '</div>';
+  if(mitDuell && mitDuell < state.spieler.length){
+    h += '<div class="warn">Nicht alle Spieler haben eine Duell-Wertung. F&uuml;r faire Teams die Duell-Einstufung mit allen wiederholen.</div>';
+  }
+  h += '<p class="hint-text">'+state.spieler.length+' Spieler &middot; '+state.numTeams+' Teams (Anzahl oben einstellbar). Gewicht = St&auml;rke, bei Duell-Wertung das Mittel aus beiden.</p>' +
+    '<div class="btnrow tight">' +
+      '<button class="btn ghost small" id="duellStart" type="button"'+(state.spieler.length<2?' disabled':'')+'>&#9876; Duell-Einstufung</button>' +
+      '<button class="btn primary small" id="teamsBilden" type="button">'+(state.spieler.some(function(sp){ return sp.team!=null; })?'Neu einteilen':'Teams einteilen')+'</button>' +
+      '<button class="btn ghost small" id="spielerLeeren" type="button">Alle entfernen</button>' +
+    '</div>';
+  if(state.spieler.some(function(sp){ return sp.team != null; })) h += teamZuteilungHtml();
+  return h + '</div>';
+}
+function wireSpielerCard(){
+  function el(id){ return document.getElementById(id); }
+  if(state.duell){
+    el('duelA').onclick = function(){ duellBeantworten(true); };
+    el('duelB').onclick = function(){ duellBeantworten(false); };
+    el('duelUndo').onclick = function(){ state.duell.antworten = aktuelleDuellRangliste().rueckgaengig().antworten(); renderAll(); };
+    el('duelCancel').onclick = function(){ state.duell = null; renderAll(); };
+    return;
+  }
+  el('spielerAdd').onclick = function(){
+    var neue = Spieler.ausText(el('spielerText').value, Spieler.naechsteNummer(state.spieler));
+    if(!neue.length) return;
+    state.spieler = state.spieler.concat(neue);
+    renderAll();
+  };
+  if(!el('teamsBilden')) return;
+  el('duellStart').onclick = function(){
+    state.duell = {ids: state.spieler.map(function(sp){ return sp.id; }), antworten: []};
+    renderAll();
+  };
+  el('teamsBilden').onclick = function(){ TeamEinteilung.einteilen(state.spieler, state.numTeams); renderAll(); };
+  el('spielerLeeren').onclick = function(){ state.spieler = []; renderAll(); };
+  document.querySelectorAll('.player-list .player-row').forEach(function(row){
+    var sp = spielerFindById(row.dataset.id);
+    row.querySelector('.p-name').oninput = function(){ sp.name = this.value; };
+    row.querySelector('.p-name').onchange = function(){ renderAll(); };
+    row.querySelector('.p-staerke').onchange = function(){ sp.staerke = this.value ? parseInt(this.value,10) : null; renderAll(); };
+    row.querySelector('.p-tw-box').onchange = function(){ sp.torhueter = this.checked; renderAll(); };
+    row.querySelector('.p-del').onclick = function(){ state.spieler = state.spieler.filter(function(x){ return x !== sp; }); renderAll(); };
+  });
+  document.querySelectorAll('.team-assign .player-row').forEach(function(row){
+    var sp = spielerFindById(row.dataset.id);
+    row.querySelector('.p-team').onchange = function(){ sp.team = this.value === '' ? null : parseInt(this.value,10); renderAll(); };
+  });
+}
+function duellBeantworten(neuerIstStaerker){
+  var rangliste = aktuelleDuellRangliste().antworte(neuerIstStaerker);
+  if(!rangliste.istFertig()){ state.duell.antworten = rangliste.antworten(); renderAll(); return; }
+  var punkte = rangliste.punkte();
+  state.spieler.forEach(function(sp){ if(punkte[sp.id] != null) sp.duell = punkte[sp.id]; });
+  state.duell = null;
+  renderAll();
+}
+function teamsUebersichtHtml(){
+  if(!state.spieler.some(function(sp){ return sp.team != null; })) return '';
+  var h = '<div class="section-title">Teams</div><div class="roster">';
+  for(var t=0;t<state.numTeams;t++){
+    var mitglieder = state.spieler.filter(function(sp){ return sp.team === t; });
+    if(!mitglieder.length) continue;
+    h += '<div class="roster-card"><div class="roster-head"><span class="team-dot" style="'+teamDotStyle(state.teamNames[t], null)+'"></span>'+esc(state.teamNames[t])+'<small>'+mitglieder.length+' Spieler</small></div><ul>' +
+      mitglieder.map(function(sp){ return '<li>'+esc(sp.name)+(sp.torhueter?'<small>TW</small>':'')+'</li>'; }).join('') + '</ul></div>';
+  }
+  return h + '</div>';
+}
+
 function renderSetup(){
   var el = document.getElementById('setup');
   if(!state.editing){
@@ -940,6 +1128,8 @@ function renderSetup(){
       '</label>' +
       '<div class="teams-list" id="teamsList">'+teamRows+'</div>' +
     '</div>' +
+
+    spielerCardHtml() +
 
     '<div class="card">' +
       '<h2><span class="n">2</span>Zeitplan</h2>' +
@@ -1045,6 +1235,7 @@ function renderSetup(){
   document.getElementById('chkMidBreak').onchange = function(){ state.midBreakEnabled = this.checked; renderAll(); };
   document.getElementById('midBreakUp').onclick = function(){ state.breakMidway = Math.min(20, state.breakMidway+1); renderAll(); };
   document.getElementById('midBreakDown').onclick = function(){ state.breakMidway = Math.max(5, state.breakMidway-1); renderAll(); };
+  wireSpielerCard();
   document.getElementById('genBtn').onclick = function(){
     state.matches = generateSchedule();
     state.generated = true;
@@ -1162,6 +1353,8 @@ function renderOutput(){
       '<div class="standings-col"><div class="section-title">Rangliste</div>'+standingsInner+'</div>' +
       planInfoHtml() +
     '</div>';
+
+  html += teamsUebersichtHtml();
 
   // Schedule
   html += '<div class="section-title">Spielplan</div>';

@@ -1,0 +1,8 @@
+{
+  "name": "turniergenerator",
+  "private": true,
+  "description": "Grizzlys Turniergenerator (eine index.html, GitHub Pages)",
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  }
+}
