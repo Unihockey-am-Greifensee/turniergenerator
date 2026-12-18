@@ -1,5 +1,5 @@
 /* Entity Spieler: einfaches Objekt {id, name, staerke 1–5 oder null, duell 1–5 oder null,
-   torhueter, team (Teamnummer oder null)}. Funktioniert im Browser (window.Spieler) und in Node. */
+   torhueter, team (Teamnummer oder null), fotoId (Foto aus RudelCheck oder null, bleibt auf dem Gerät)}. Funktioniert im Browser (window.Spieler) und in Node. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Spieler = factory();
@@ -10,7 +10,15 @@
   function Spieler() {}
 
   Spieler.neu = function (id, name, staerke, torhueter) {
-    return { id: id, name: name, staerke: staerke == null ? null : staerke, duell: null, torhueter: !!torhueter, team: null };
+    return { id: id, name: name, staerke: staerke == null ? null : staerke, duell: null, torhueter: !!torhueter, team: null, fotoId: null };
+  };
+
+  /* «Anna Meier» → «AM», statt Foto. Vorname und letzter Namensteil. */
+  Spieler.initialen = function (name) {
+    var woerter = String(name || '').trim().split(/\s+/).filter(function (wort) { return wort; });
+    if (!woerter.length) return '?';
+    var erstes = woerter[0].charAt(0), letztes = woerter.length > 1 ? woerter[woerter.length - 1].charAt(0) : '';
+    return (erstes + letztes).toUpperCase();
   };
 
   function istStaerke(wort) { return /^[1-5](\/5)?$/.test(wort); }
@@ -104,7 +112,8 @@
       staerke: gespeichert.staerke == null ? null : gespeichert.staerke,
       duell: gespeichert.duell == null ? null : gespeichert.duell,
       torhueter: !!gespeichert.torhueter,
-      team: gespeichert.team == null ? null : gespeichert.team
+      team: gespeichert.team == null ? null : gespeichert.team,
+      fotoId: null
     };
   };
 

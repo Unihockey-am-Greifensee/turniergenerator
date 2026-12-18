@@ -19,6 +19,7 @@
   }
 
   GruppenEinstufung.GROESSTE_GRUPPE = 4;
+  GruppenEinstufung.STARTWERTUNG = 0.5;
 
   /* Gruppen von höchstens 4 Spielern, möglichst gleich gross, die grösseren zuerst. */
   GruppenEinstufung.gruppenGroessen = function (anzahlSpieler) {
@@ -55,7 +56,9 @@
   GruppenEinstufung.prototype._berechne = function () {
     var ids = this._ids, groessen = GruppenEinstufung.gruppenGroessen(ids.length);
     var wertung = {}, letzterPlatz = {};
-    ids.forEach(function (id, i) { wertung[id] = 0; letzterPlatz[id] = { gruppe: 0, platz: 0, index: i }; });
+    /* Noch nicht Verglichene stehen in der Mitte (zählt für die Zwischenwertung, Runde 1 überschreibt den Wert). */
+    ids.forEach(function (id, i) { wertung[id] = GruppenEinstufung.STARTWERTUNG; letzterPlatz[id] = { gruppe: 0, platz: 0, index: i }; });
+    this._wertung = wertung;
     var reihenfolgeNachWertung = function () {
       return ids.slice().sort(function (a, b) {
         return wertung[b] - wertung[a] || letzterPlatz[a].gruppe - letzterPlatz[b].gruppe ||
@@ -98,6 +101,8 @@
   GruppenEinstufung.prototype.naechsteGruppe = function () { return this._naechsteGruppe ? this._naechsteGruppe.slice() : null; };
   GruppenEinstufung.prototype.antworten = function () { return this._antworten.map(function (r) { return r.slice(); }); };
   GruppenEinstufung.prototype.anzahlAntworten = function () { return this._antworten.length; };
+  /* Ab dem ersten geordneten Bildschirm lässt sich mit dem Zwischenstand einteilen («Jetzt einteilen»). */
+  GruppenEinstufung.prototype.hatZwischenwertung = function () { return this._antworten.length > 0; };
   GruppenEinstufung.prototype.anzahlBildschirme = function () { return this._runden * this._gruppenProRunde; };
 
   GruppenEinstufung.prototype.fortschritt = function () {
@@ -122,12 +127,20 @@
   /* Stärkster zuerst. */
   GruppenEinstufung.prototype.rangfolge = function () { return this._rang.slice(); };
 
-  /* Rang → Punkte von 5 (bester) bis 1 (schwächster), gleichmässig verteilt, eine Nachkommastelle. */
+  /* Rang → Punkte von 5 (bester) bis 1 (schwächster), gleichmässig verteilt, eine Nachkommastelle.
+     Gleiche Wertung (etwa noch nicht Verglichene im Zwischenstand) gibt gleiche Punkte: das Mittel ihrer Ränge. */
   GruppenEinstufung.prototype.punkte = function () {
-    var ergebnis = {}, n = this._rang.length;
-    this._rang.forEach(function (id, rang) {
-      ergebnis[id] = n === 1 ? 3 : Math.round((5 - (4 * rang) / (n - 1)) * 10) / 10;
-    });
+    var ergebnis = {}, n = this._rang.length, rang = this._rang, wertung = this._wertung;
+    var von = 0;
+    while (von < n) {
+      var bis = von;
+      while (bis + 1 < n && wertung[rang[bis + 1]] === wertung[rang[von]]) bis++;
+      var mittlererRang = (von + bis) / 2;
+      for (var i = von; i <= bis; i++) {
+        ergebnis[rang[i]] = n === 1 ? 3 : Math.round((5 - (4 * mittlererRang) / (n - 1)) * 10) / 10;
+      }
+      von = bis + 1;
+    }
     return ergebnis;
   };
 

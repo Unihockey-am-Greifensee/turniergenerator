@@ -66,8 +66,8 @@ test('Spieler aus der Antwort werden mit Vor- und Nachname und Torhüter überno
   assert.strictEqual(ergebnis.neu, 2);
   assert.strictEqual(ergebnis.doppelt, 0);
   assert.deepStrictEqual(ergebnis.liste, [
-    { id: 's1', name: 'Anna Meier', staerke: null, duell: null, torhueter: false, team: null },
-    { id: 's2', name: 'Ben Huber', staerke: null, duell: null, torhueter: true, team: null }
+    { id: 's1', name: 'Anna Meier', staerke: null, duell: null, torhueter: false, team: null, fotoId: null },
+    { id: 's2', name: 'Ben Huber', staerke: null, duell: null, torhueter: true, team: null, fotoId: null }
   ]);
 });
 
@@ -83,7 +83,7 @@ test('Bereits erfasste Spieler bleiben unverändert, gleiche Namen kommen nicht 
   assert.strictEqual(ergebnis.doppelt, 1);
   assert.strictEqual(ergebnis.liste.length, 2);
   assert.strictEqual(ergebnis.liste[0], vorhanden[0]);
-  assert.deepStrictEqual(ergebnis.liste[1], { id: 's5', name: 'Mia', staerke: null, duell: null, torhueter: false, team: null });
+  assert.deepStrictEqual(ergebnis.liste[1], { id: 's5', name: 'Mia', staerke: null, duell: null, torhueter: false, team: null, fotoId: null });
 });
 
 test('Leere oder kaputte Antwort ergibt keine neuen Spieler', () => {
@@ -117,4 +117,23 @@ test('auswahlUmschalten: ankreuzen hängt an, abwählen entfernt, nichts doppelt
 
 test('FENSTER_BLOCKIERT nennt die Abhilfe', () => {
   assert.strictEqual(RudelCheckImport.FENSTER_BLOCKIERT, 'Das Fenster von RudelCheck wurde blockiert. Bitte Pop-ups für diese Seite erlauben.');
+});
+
+test('Foto-Id aus RudelCheck kommt mit, auch zu schon erfassten Spielern ohne Foto', () => {
+  const vorhanden = [{ id: 's1', name: 'Anna Meier', staerke: 4, duell: null, torhueter: false, team: 2, fotoId: null }];
+  const ergebnis = RudelCheckImport.spielerUebernehmen(vorhanden, {
+    spieler: [
+      { vorname: 'Anna', nachname: 'Meier', torhueter: false, fotoId: 'f1' },
+      { vorname: 'Ben', nachname: 'Huber', torhueter: false, fotoId: 'f2' }
+    ]
+  });
+  assert.deepStrictEqual(ergebnis.liste[0], { id: 's1', name: 'Anna Meier', staerke: 4, duell: null, torhueter: false, team: 2, fotoId: 'f1' });
+  assert.strictEqual(vorhanden[0].fotoId, null, 'Original bleibt unverändert');
+  assert.strictEqual(ergebnis.liste[1].fotoId, 'f2');
+  assert.strictEqual(ergebnis.doppelt, 1);
+});
+
+test('Foto-Adresse', () => {
+  assert.strictEqual(RudelCheckImport.fotoAdresse('https://rudelcheck.grizzlys.club', 'ab_1'),
+    'https://rudelcheck.grizzlys.club/api/turniergenerator/foto/ab_1');
 });

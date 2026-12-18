@@ -1,7 +1,8 @@
 /* Entity RudelCheckImport: Übernahme der zugesagten Spieler aus RudelCheck.
    «Mit RudelCheck verbinden» öffnet RudelCheck in einem Fenster; nach «Erlauben» schickt RudelCheck
    per postMessage einen Zugang (6 h gültig). Damit liest der Turniergenerator die Termine und Events
-   der nächsten 14 Tage und von den ausgewählten die Zugesagten: {titel, spieler: [{vorname, nachname, torhueter}]}.
+   der nächsten 14 Tage und von den ausgewählten die Zugesagten: {titel, spieler: [{vorname, nachname, torhueter, fotoId}]}.
+   Das Foto holt die Seite mit dem Zugang (fotoAdresse) und hält es nur im Speicher.
    Funktioniert im Browser (window.RudelCheckImport) und in Node. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./Spieler.js'));
@@ -23,6 +24,7 @@
   RudelCheckImport.verbindenAdresse = function (rudelCheck) { return rudelCheck + '/#/turniergenerator-verbinden'; };
   RudelCheckImport.termineAdresse = function (rudelCheck) { return rudelCheck + '/api/turniergenerator/termine'; };
   RudelCheckImport.spielerAdresse = function (rudelCheck) { return rudelCheck + '/api/turniergenerator/spieler'; };
+  RudelCheckImport.fotoAdresse = function (rudelCheck, fotoId) { return rudelCheck + '/api/turniergenerator/foto/' + encodeURIComponent(fotoId); };
 
   /* Nachricht aus dem RudelCheck-Fenster → {zugang, gueltigBis}; fremde Absender und andere Inhalte → null. */
   RudelCheckImport.zugangAusNachricht = function (absender, daten, rudelCheck) {
@@ -68,19 +70,26 @@
   }
 
   /* Hängt die Spieler der Antwort an die vorhandene Liste an. Wer mit gleichem Namen schon
-     erfasst ist, bleibt unverändert (samt Stärke und Team) und zählt als doppelt.
+     erfasst ist, behält Stärke und Team, bekommt höchstens ein fehlendes Foto und zählt als doppelt.
      Gibt {liste, neu, doppelt} zurück. */
   RudelCheckImport.spielerUebernehmen = function (vorhandene, antwort) {
     var liste = vorhandene.slice();
-    var bekannteNamen = vorhandene.map(function (spieler) { return String(spieler.name).trim().toLowerCase(); });
+    var bekannteNamen = liste.map(function (spieler) { return String(spieler.name).trim().toLowerCase(); });
     var eintraege = antwort && Array.isArray(antwort.spieler) ? antwort.spieler : [];
     var nummer = Spieler.naechsteNummer(vorhandene);
     var neu = 0, doppelt = 0;
     eintraege.forEach(function (eintrag) {
       var name = vollerName(eintrag || {});
       if (!name) return;
-      if (bekannteNamen.indexOf(name.toLowerCase()) !== -1) { doppelt++; return; }
-      liste.push(Spieler.neu('s' + nummer, name, null, eintrag.torhueter));
+      var bekannt = bekannteNamen.indexOf(name.toLowerCase());
+      if (bekannt !== -1) {
+        doppelt++;
+        if (eintrag.fotoId && !liste[bekannt].fotoId) liste[bekannt] = Object.assign({}, liste[bekannt], { fotoId: eintrag.fotoId });
+        return;
+      }
+      var spieler = Spieler.neu('s' + nummer, name, null, eintrag.torhueter);
+      spieler.fotoId = eintrag.fotoId || null;
+      liste.push(spieler);
       bekannteNamen.push(name.toLowerCase());
       nummer++;
       neu++;

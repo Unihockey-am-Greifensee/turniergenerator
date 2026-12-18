@@ -142,6 +142,8 @@ label.field textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
 .duel-btn{position:relative; appearance:none; border:2px solid var(--ink); border-radius:12px; background:var(--surface); color:var(--ink); font-size:20px; font-weight:800; padding:26px 10px; cursor:pointer; word-break:break-word;}
 .duel-btn:hover{border-color:var(--accent);}
 .duel-btn.gewaehlt{background:var(--accent-soft); border-color:var(--accent);}
+.duel-btn{display:flex; flex-direction:column; align-items:center; gap:8px;}
+.duel-foto{width:72px; height:72px; border-radius:50%; object-fit:cover; border:2px solid var(--ink); background:var(--surface-2, #eee); display:flex; align-items:center; justify-content:center; font-size:22px; font-weight:800;}
 .duel-platz{position:absolute; top:6px; left:8px; min-width:26px; height:26px; line-height:26px; border-radius:13px; background:var(--accent); color:#fff; font-size:14px; font-weight:800;}
 .duel .btnrow{justify-content:center;}
 @media (max-width:640px){ .duel-grid{grid-template-columns:1fr;} .duel-btn{padding:18px 10px;} }
@@ -972,7 +974,7 @@ function duellHtml(){
   var knoepfe = gruppe.map(function(id){
     var platz = getippt.indexOf(id);
     return '<button class="duel-btn'+(platz>=0?' gewaehlt':'')+'" type="button" data-id="'+esc(id)+'">' +
-      (platz>=0 ? '<span class="duel-platz">'+(platz+1)+'</span>' : '') + esc(kurz[id]) + '</button>';
+      (platz>=0 ? '<span class="duel-platz">'+(platz+1)+'</span>' : '') + spielerFotoHtml(spielerNachId(id)) + '<span>'+esc(kurz[id])+'</span></button>';
   }).join('');
   return '<div class="duel">' +
     '<div class="duel-progress">Gruppe '+fortschritt.bildschirm+' von '+fortschritt.bildschirme+' &middot; Runde '+fortschritt.runde+' von '+fortschritt.runden+'</div>' +
@@ -981,7 +983,29 @@ function duellHtml(){
     '<div class="duel-grid">'+knoepfe+'</div>' +
     '<div class="btnrow tight"><button class="btn ghost small" id="duelUndo" type="button"'+(getippt.length || einstufung.anzahlAntworten()?'':' disabled')+'>&larr; R&uuml;ckg&auml;ngig</button>' +
     '<button class="btn ghost small" id="duelCancel" type="button">Abbrechen</button></div>' +
+    '<div class="btnrow"><button class="btn" id="duelJetztEinteilen" type="button"'+(einstufung.hatZwischenwertung()?'':' disabled')+'>Jetzt einteilen</button></div>' +
+    '<p class="duel-sub">Teilt die Teams mit dem bisherigen Stand ein. Wer noch nicht verglichen wurde, z&auml;hlt als Mittelfeld.</p>' +
     '</div>';
+}
+function spielerNachId(id){ return state.spieler.filter(function(sp){ return sp.id === id; })[0] || {name: ''}; }
+// Fotos aus RudelCheck: nur solange die Verbindung besteht, nur im Speicher (Object-URL), nie im Turnier.
+var rudelCheckFotos = {};
+function spielerFotoHtml(sp){
+  if(sp.fotoId && RudelCheckImport.zugangGueltig(rudelCheckZugangLesen(), Date.now())){
+    var foto = rudelCheckFotos[sp.fotoId];
+    if(foto === undefined) rudelCheckFotoLaden(sp.fotoId);
+    else if(foto) return '<img class="duel-foto" src="'+esc(foto)+'" alt="">';
+  }
+  return '<span class="duel-foto" aria-hidden="true">'+esc(Spieler.initialen(sp.name))+'</span>';
+}
+function rudelCheckFotoLaden(fotoId){
+  rudelCheckFotos[fotoId] = null;
+  fetch(RudelCheckImport.fotoAdresse(RUDELCHECK, fotoId), rudelCheckMitZugang({}))
+    .then(function(antwort){
+      if(antwort.status === 401) rudelCheckZugangVerwerfen();
+      return antwort.ok ? antwort.blob() : null;
+    })
+    .then(function(bild){ if(!bild) return; rudelCheckFotos[fotoId] = URL.createObjectURL(bild); if(state.duell) renderAll(); }, function(){});
 }
 function gewichtungsListe(){
   return state.spieler.map(function(sp){ return Spieler.fuerModus(sp, einstufungsModus()); });
@@ -1044,14 +1068,18 @@ function rudelCheckZugangSpeichern(zugang){
   try { if(zugang) sessionStorage.setItem('rudelCheckZugang', JSON.stringify(zugang)); else sessionStorage.removeItem('rudelCheckZugang'); } catch(e){}
 }
 function rudelCheckMelden(text, istFehler){ state.rudelCheckLaedt = false; state.rudelCheckMeldung = {text: text, istFehler: istFehler}; renderAll(); }
-function rudelCheckAbrufen(adresse, init){
+function rudelCheckMitZugang(init){
   var zugang = rudelCheckZugangLesen();
   init.headers = Object.assign({Authorization: 'Bearer ' + (zugang && zugang.zugang)}, init.headers || {});
   init.credentials = 'omit'; init.cache = 'no-store';
+  return init;
+}
+function rudelCheckZugangVerwerfen(){ rudelCheckZugangSpeichern(null); state.rudelCheckTermine = null; }
+function rudelCheckAbrufen(adresse, init){
   state.rudelCheckLaedt = true; renderAll();
-  return fetch(adresse, init).then(function(antwort){
+  return fetch(adresse, rudelCheckMitZugang(init)).then(function(antwort){
     if(antwort.ok) return antwort.json().then(function(daten){ state.rudelCheckLaedt = false; return daten; });
-    if(antwort.status === 401){ rudelCheckZugangSpeichern(null); state.rudelCheckTermine = null; }
+    if(antwort.status === 401) rudelCheckZugangVerwerfen();
     rudelCheckMelden(RudelCheckImport.fehlerText(antwort.status), true);
     return null;
   }, function(){ rudelCheckMelden(RudelCheckImport.fehlerText(null), true); return null; });
@@ -1143,6 +1171,11 @@ function wireSpielerCard(){
       renderAll();
     };
     el('duelCancel').onclick = function(){ state.duell = null; renderAll(); };
+    el('duelJetztEinteilen').onclick = function(){
+      vergleichAbschliessen(aktuelleGruppenEinstufung());
+      teamsEinteilen();
+      renderAll(); window.scrollTo(0,0);
+    };
     return;
   }
   document.querySelectorAll('#modusChoice .choice').forEach(function(c){
@@ -1169,12 +1202,7 @@ function wireSpielerCard(){
     state.duell = {ids: state.spieler.map(function(sp){ return sp.id; }), antworten: [], getippt: []};
     renderAll(); window.scrollTo(0,0);
   };
-  if(el('teamsBilden')) el('teamsBilden').onclick = function(){
-    var kopien = gewichtungsListe();
-    TeamEinteilung.einteilen(kopien, state.numTeams);
-    kopien.forEach(function(k, i){ state.spieler[i].team = k.team; });
-    renderAll();
-  };
+  if(el('teamsBilden')) el('teamsBilden').onclick = function(){ teamsEinteilen(); renderAll(); };
   el('spielerLeeren').onclick = function(){ state.spieler = []; renderAll(); };
   document.querySelectorAll('.player-list .player-row').forEach(function(row){
     var sp = spielerFindById(row.dataset.id);
@@ -1197,10 +1225,19 @@ function gruppenSpielerAntippen(spielerId){
   einstufung = einstufung.antworte(state.duell.getippt);
   state.duell.getippt = [];
   if(!einstufung.istFertig()){ state.duell.antworten = einstufung.antworten(); renderAll(); return; }
+  vergleichAbschliessen(einstufung);
+  renderAll();
+}
+/* Übernimmt die Wertung des Vergleichs (fertig oder Zwischenstand) als Punkte der Spieler. */
+function vergleichAbschliessen(einstufung){
   var punkte = einstufung.punkte();
   state.spieler.forEach(function(sp){ if(punkte[sp.id] != null) sp.duell = punkte[sp.id]; });
   state.duell = null;
-  renderAll();
+}
+function teamsEinteilen(){
+  var kopien = gewichtungsListe();
+  TeamEinteilung.einteilen(kopien, state.numTeams);
+  kopien.forEach(function(k, i){ state.spieler[i].team = k.team; });
 }
 function teamsUebersichtHtml(){
   var kurz = Spieler.kurznamen(state.spieler);

@@ -113,3 +113,21 @@ test('Letzten Tipp zurücknehmen', () => {
   assert.deepStrictEqual(GruppenEinstufung.letztenTippZuruecknehmen(['a', 'b']), ['a']);
   assert.deepStrictEqual(GruppenEinstufung.letztenTippZuruecknehmen([]), []);
 });
+
+test('Zwischenwertung: noch nicht Verglichene stehen in der Mitte und teilen sich die Punkte', () => {
+  // 8 Spieler, Runde 1: Gruppe 1 = s0, s2, s4, s6. Nur sie ist geordnet.
+  const einstufung = new GruppenEinstufung(ids(8), [['s0', 's2', 's4', 's6']]);
+  const punkte = einstufung.punkte();
+  assert.strictEqual(punkte.s0, 5);
+  assert.strictEqual(punkte.s6, 1);
+  ['s1', 's3', 's5', 's7'].forEach(id => {
+    assert.ok(punkte[id] < punkte.s2 && punkte[id] > punkte.s4, id + ': ' + punkte[id]);
+    assert.strictEqual(punkte[id], punkte.s1, 'gleiche Wertung, gleiche Punkte');
+  });
+});
+
+test('Zwischenwertung gibt es ab dem ersten geordneten Bildschirm', () => {
+  const leer = new GruppenEinstufung(ids(8), []);
+  assert.strictEqual(leer.hatZwischenwertung(), false);
+  assert.strictEqual(leer.antworte(leer.naechsteGruppe()).hatZwischenwertung(), true);
+});

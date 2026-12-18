@@ -4,7 +4,7 @@ const Spieler = require('../src/domain/Spieler.js');
 
 test('Zeile mit Name und Stärke', () => {
   const s = Spieler.ausZeile('Anna, 4', 's1');
-  assert.deepStrictEqual(s, { id: 's1', name: 'Anna', staerke: 4, duell: null, torhueter: false, team: null });
+  assert.deepStrictEqual(s, { id: 's1', name: 'Anna', staerke: 4, duell: null, torhueter: false, team: null, fotoId: null });
 });
 
 test('Zeile mit Nachname, Stärke und Torhüter', () => {
@@ -63,7 +63,7 @@ test('Zum Teilen gespeichert werden nur Name, Torhüter und Team, nie Stärke od
 
 test('Aus dem Gespeicherten: fehlende Felder werden zu null/false', () => {
   assert.deepStrictEqual(Spieler.ausGespeichert({ id: 's1', name: 'Anna' }),
-    { id: 's1', name: 'Anna', staerke: null, duell: null, torhueter: false, team: null });
+    { id: 's1', name: 'Anna', staerke: null, duell: null, torhueter: false, team: null, fotoId: null });
   assert.strictEqual(Spieler.ausGespeichert({ id: 's1', name: 'A', team: 0 }).team, 0);
 });
 
@@ -113,4 +113,16 @@ test('Für den Modus Kategorie zählt nur die Stärke, für Duell nur die Duell-
   assert.strictEqual(Spieler.gewicht(Spieler.fuerModus(s, 'kategorie')), 5);
   assert.strictEqual(Spieler.gewicht(Spieler.fuerModus(s, 'duell')), 1);
   assert.strictEqual(s.duell, 1, 'Original bleibt unverändert');
+});
+
+test('Initialen für Spieler ohne Foto', () => {
+  assert.strictEqual(Spieler.initialen('Anna Meier'), 'AM');
+  assert.strictEqual(Spieler.initialen('  mia  '), 'M');
+  assert.strictEqual(Spieler.initialen('Anna Maria von Meier'), 'AM');
+  assert.strictEqual(Spieler.initialen(''), '?');
+});
+
+test('Foto-Id bleibt auf dem Gerät: nicht im geteilten Turnier', () => {
+  const s = { id: 's1', name: 'Anna', staerke: null, duell: null, torhueter: false, team: 1, fotoId: 'f1' };
+  assert.strictEqual('fotoId' in Spieler.zumTeilen(s), false);
 });
