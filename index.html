@@ -126,6 +126,11 @@ label.field textarea:focus{outline:2px solid var(--accent); outline-offset:1px;}
 .rc-eintrag{display:flex; gap:10px; align-items:center; padding:8px 10px; border:1.5px solid var(--line, #ddd); border-radius:10px; font-size:14px; cursor:pointer;}
 .rc-eintrag input{width:18px; height:18px; flex:none;}
 .rc-block{margin-bottom:16px;}
+.uebergabe{margin-top:14px; text-align:center;}
+.uebergabe-qr{width:220px; max-width:100%; margin:4px auto 8px; border:2px solid var(--ink); border-radius:10px; overflow:hidden; line-height:0;}
+.uebergabe-qr svg{width:100%; height:auto;}
+.uebergabe-link{width:100%; font:inherit; font-size:12px; text-align:center; padding:8px; border:2px solid var(--ink); border-radius:10px; background:#fff;}
+.uebergabe .btnrow{justify-content:center;}
 .btn:disabled{opacity:.45; cursor:default;}
 .player-row{display:flex; align-items:center; gap:8px; flex-wrap:wrap;}
 .player-row .p-name{flex:1; min-width:120px; background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px; font-weight:600; color:var(--ink);}
@@ -382,6 +387,9 @@ tr.qualified td.team .rankbadge{background:var(--accent-soft); color:var(--accen
 <script src="src/domain/RudelCheckImport.js"></script>
 <script src="src/domain/GruppenEinstufung.js"></script>
 <script src="src/domain/TeamEinteilung.js"></script>
+<script src="vendor/qrcode.min.js"></script>
+<script src="src/domain/QrBild.js"></script>
+<script src="src/domain/GeraeteUebergabe.js"></script>
 <script>
 (function(){
 
@@ -396,6 +404,7 @@ var state = {
   rudelCheckTermine: null,
   rudelCheckGewaehlt: [],
   rudelCheckLaedt: false,
+  uebergabe: null,
   numTeams: 4,
   teamNames: [],
   teamGroups: [],
@@ -1040,7 +1049,7 @@ function spielerCardHtml(){
     state.spieler.length+' Spieler'+(eingeteilt ? ', in Teams eingeteilt' : ', noch nicht eingeteilt')+'.';
   return '<div class="card"><h2><span class="n">+</span>Spieler &amp; Teameinteilung <span class="opt">(optional)</span></h2>' +
     '<p class="hint-text" style="margin:0 0 12px">'+info+'</p>' +
-    '<div class="btnrow tight"><button class="btn ghost small" id="spielerSeite" type="button">Spieler einteilen &rarr;</button></div></div>';
+    '<div class="btnrow tight"><button class="btn ghost small" id="spielerSeite" type="button">Spieler einteilen &rarr;</button>' + uebergabeKnopfHtml() + '</div>' + uebergabeHtml() + '</div>';
 }
 // «Mit RudelCheck verbinden»: Termine und Events der nächsten 14 Tage wählen und deren Zugesagte übernehmen (Regeln in RudelCheckImport).
 function rudelCheckHtml(){
@@ -1117,8 +1126,87 @@ window.addEventListener('message', function(ereignis){
   rudelCheckZugangSpeichern(zugang);
   rudelCheckTermineLaden();
 });
+// «Auf anderes Gerät übertragen»: verschlüsselt 24 h in Firebase, Schlüssel nur im Link (Regeln in GeraeteUebergabe).
+function uebergabeKnopfHtml(){
+  if(!fbAvailable || !state.spieler.length || (state.uebergabe && !state.uebergabe.fehler)) return '';
+  return '<button class="btn ghost small" id="uebergabeStart" type="button">&#128242; Auf anderes Ger&auml;t &uuml;bertragen</button>';
+}
+function uebergabeHtml(){
+  var u = state.uebergabe;
+  if(!u) return '';
+  if(u.laedt) return '<div class="uebergabe hint-text">Wird vorbereitet &hellip;</div>';
+  if(u.fehler) return '<div class="warn" style="background:#fde8e6;border-color:#b3261e;color:#b3261e">'+esc(u.fehler)+'</div>';
+  return '<div class="uebergabe"><p class="hint-text" style="margin-top:0">Auf dem Handy die Kamera auf den Code richten oder den Link schicken. Dort geht es mit der ganzen Liste weiter (Namen, Einstufung, Vergleich, Einstellungen).</p>' +
+    '<div class="uebergabe-qr">'+QrBild.svg(u.adresse)+'</div>' +
+    '<input class="uebergabe-link" id="uebergabeLink" type="text" readonly value="'+esc(u.adresse)+'">' +
+    '<p class="hint-text">'+esc(GeraeteUebergabe.gueltigBisText(u.gueltigBis, Date.now()))+'. Fotos aus RudelCheck: auf dem Handy nochmals &laquo;Mit RudelCheck verbinden&raquo;.</p>' +
+    '<div class="btnrow tight">' + (navigator.share ? '<button class="btn primary small" id="uebergabeTeilen" type="button">Teilen</button>' : '') +
+      '<button class="btn ghost small" id="uebergabeKopieren" type="button">Link kopieren</button>' +
+      '<button class="btn ghost small" id="uebergabeSchliessen" type="button">Schliessen</button></div></div>';
+}
+function uebergabeErstellen(){
+  var kennung = GeraeteUebergabe.kennung(crypto.getRandomValues(new Uint8Array(8)));
+  var schluessel = GeraeteUebergabe.schluessel(crypto.getRandomValues(new Uint8Array(16)));
+  state.uebergabe = {laedt: true}; renderAll();
+  fbReady.then(function(ok){
+    if(!ok) throw new Error('offline');
+    return GeraeteUebergabe.verschluesseln(GeraeteUebergabe.ausZustand(state), schluessel, Date.now());
+  }).then(function(eintrag){
+    return fbDb.ref('uebergaben/'+kennung).set(eintrag).then(function(){ return eintrag; });
+  }).then(function(eintrag){
+    state.uebergabe = {adresse: GeraeteUebergabe.adresse(window.location.href, kennung, schluessel), gueltigBis: eintrag.gueltigBis};
+    renderAll();
+  }, function(){
+    state.uebergabe = {fehler: GeraeteUebergabe.SPEICHERN_FEHLGESCHLAGEN}; renderAll();
+  });
+}
+function wireUebergabe(){
+  function el(id){ return document.getElementById(id); }
+  if(el('uebergabeStart')) el('uebergabeStart').onclick = uebergabeErstellen;
+  if(el('uebergabeSchliessen')) el('uebergabeSchliessen').onclick = function(){ state.uebergabe = null; renderAll(); };
+  if(el('uebergabeKopieren')) el('uebergabeKopieren').onclick = function(){ inZwischenablage(state.uebergabe.adresse, this, 'Link kopieren'); };
+  if(el('uebergabeTeilen')) el('uebergabeTeilen').onclick = function(){
+    navigator.share({title: 'Turniergenerator', text: state.name || 'Spielerliste', url: state.uebergabe.adresse}).catch(function(){});
+  };
+}
+function inZwischenablage(text, knopf, beschriftung){
+  var fertig = function(){ knopf.textContent = 'Kopiert!'; setTimeout(function(){ knopf.innerHTML = beschriftung; }, 1500); };
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(fertig, fertig);
+  } else {
+    var feld = document.createElement('textarea');
+    feld.value = text; document.body.appendChild(feld); feld.select();
+    try{ document.execCommand('copy'); }catch(e){}
+    document.body.removeChild(feld);
+    fertig();
+  }
+}
+// Empfangsgerät: Übergabe laden, Schlüssel sofort aus der Adresse entfernen.
+function uebergabeLaden(uebergabe){
+  history.replaceState(null, '', window.location.pathname);
+  zeigeLadeStatus('Liste wird &uuml;bernommen &hellip;', false);
+  fbReady.then(function(ok){
+    if(!ok) throw new Error(GeraeteUebergabe.UNGUELTIG);
+    return fbDb.ref('uebergaben/'+uebergabe.kennung).once('value');
+  }).then(function(snap){
+    return GeraeteUebergabe.entschluesseln(snap.val(), uebergabe.schluessel, Date.now());
+  }).then(function(daten){
+    GeraeteUebergabe.inZustand(state, daten);
+    ensureTeamArrays();
+    if(state.generated && state.tournamentId){
+      history.replaceState(null, '', '?t='+state.tournamentId);
+      attachLiveListeners(state.tournamentId);
+    }
+    renderAll();
+  }, function(fehler){
+    ensureTeamArrays(); renderAll();
+    var meldung = fehler && (fehler.message === GeraeteUebergabe.ABGELAUFEN || fehler.message === GeraeteUebergabe.UNGUELTIG) ? fehler.message : GeraeteUebergabe.UNGUELTIG;
+    document.getElementById('setup').insertAdjacentHTML('afterbegin', '<div class="warn" style="background:#fde8e6;border-color:#b3261e;color:#b3261e;margin:0 0 14px">'+esc(meldung)+'</div>');
+  });
+}
 function spielerSeiteHtml(){
-  var kopf = '<button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>';
+  var kopf = '<div class="btnrow tight" style="margin-top:0"><button class="btn ghost small" id="spielerZurueck" type="button">&larr; Zur&uuml;ck zu den Einstellungen</button>' +
+    uebergabeKnopfHtml() + '</div>' + uebergabeHtml();
   if(state.duell) return kopf + '<div class="card" style="margin-top:14px"><h2><span class="n">&#9876;</span>Vergleich</h2>' + duellHtml() + '</div>';
   var modus = einstufungsModus();
   var meldung = state.rudelCheckMeldung;
@@ -1158,9 +1246,10 @@ function spielerSeiteHtml(){
 }
 function wireSpielerCard(){
   function el(id){ return document.getElementById(id); }
-  if(el('spielerSeite')) el('spielerSeite').onclick = function(){ state.ansicht = 'spieler'; renderAll(); window.scrollTo(0,0); };
+  if(el('spielerSeite')) el('spielerSeite').onclick = function(){ state.ansicht = 'spieler'; state.uebergabe = null; renderAll(); window.scrollTo(0,0); };
+  wireUebergabe();
   if(state.ansicht !== 'spieler') return;
-  el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; state.rudelCheckMeldung = null; renderAll(); window.scrollTo(0,0); };
+  el('spielerZurueck').onclick = function(){ state.ansicht = null; state.duell = null; state.rudelCheckMeldung = null; state.uebergabe = null; renderAll(); window.scrollTo(0,0); };
   if(state.duell){
     document.querySelectorAll('.duel-btn').forEach(function(knopf){
       knopf.onclick = function(){ gruppenSpielerAntippen(knopf.dataset.id); };
@@ -1624,20 +1713,7 @@ function renderOutput(){
   el.innerHTML = html;
   wireScoreInputs();
   syncShareLink();
-  document.getElementById('copyLinkBtn').onclick = function(){
-    var btn = this;
-    var url = window.location.href;
-    var done = function(){ btn.textContent = 'Kopiert!'; setTimeout(function(){ btn.innerHTML = '&#128279; Link kopieren'; }, 1500); };
-    if(navigator.clipboard && navigator.clipboard.writeText){
-      navigator.clipboard.writeText(url).then(done, done);
-    } else {
-      var ta = document.createElement('textarea');
-      ta.value = url; document.body.appendChild(ta); ta.select();
-      try{ document.execCommand('copy'); }catch(e){}
-      document.body.removeChild(ta);
-      done();
-    }
-  };
+  document.getElementById('copyLinkBtn').onclick = function(){ inZwischenablage(window.location.href, this, '&#128279; Link kopieren'); };
   document.getElementById('waShareBtn').onclick = function(){
     var text = 'Turnier-Spielplan: ' + window.location.href;
     window.open('https://wa.me/?text=' + encodeURIComponent(text), '_blank');
@@ -1716,6 +1792,7 @@ document.getElementById('year').textContent = new Date().getFullYear();
 });
 
 var initialTournamentId = getQueryParam('t');
+var initialeUebergabe = GeraeteUebergabe.ausAdresse(window.location.search, window.location.hash);
 function zeigeLadeStatus(text, istFehler){
   var out = document.getElementById('output');
   if(out) out.innerHTML = '<div class="hint-text"'+(istFehler?' style="color:#b3261e"':'')+'>'+text+'</div>';
@@ -1725,7 +1802,9 @@ function ladeAusHash(){
   ensureTeamArrays();
   renderAll();
 }
-if(initialTournamentId && fbAvailable){
+if(initialeUebergabe && fbAvailable){
+  uebergabeLaden(initialeUebergabe);
+} else if(initialTournamentId && fbAvailable){
   state.tournamentId = initialTournamentId;
   zeigeLadeStatus('Turnier wird geladen &hellip;', false);
   // wait for the anonymous sign-in before reading (rules now require auth);

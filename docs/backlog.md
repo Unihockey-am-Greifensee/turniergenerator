@@ -5,3 +5,5 @@
 2. **Foto-/Screenshot-Eingabe:** Kein sicherer KI-Aufruf von einer statischen Seite aus möglich. Vorerst iPhone «Text aus Foto» im Textfeld. Alternative: Fotos im Chat an Claude.
 3. **UI aus `index.html` herauslösen** (Refactoring, Priorität setzt Raphael).
 4. Spieler nach Teameinteilung auch ohne Spielplan als Teamlisten drucken/teilen.
+5. **Auf anderes Gerät übertragen (18.12.2026):** wartet auf die Datenbankregel für `uebergaben` (setzt Raphael in der Firebase-Konsole). Danach prüfen: am Laptop «Auf anderes Gerät übertragen», QR mit dem Handy scannen, Liste ist da, anpassen.
+6. **Abgelaufene Übergaben aufräumen:** Einträge unter `uebergaben/` älter als 24 h löschen, etwa per Knopf in `admin.html`. Der Inhalt ist verschlüsselt, belegt aber Platz.
